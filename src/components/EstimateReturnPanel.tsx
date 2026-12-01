@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { differenceInMonths, format } from "date-fns";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
@@ -28,6 +28,7 @@ interface EstimateReturnPanelProps {
   onAddTest: (testId: string) => void;
   onUseName: (name: string) => void;
   umr?: string;
+  followUmr?: boolean;
 }
 
 function dayLabel(iso: string | null | undefined): string {
@@ -127,7 +128,7 @@ function ResultTable({ rows, empty }: { rows: LastAbnormalRow[]; empty: string }
   );
 }
 
-export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAddTest, onUseName, umr }: EstimateReturnPanelProps) {
+export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAddTest, onUseName, umr, followUmr = false }: EstimateReturnPanelProps) {
   const mobile10 = mobileLast10(mobile);
   const [readyMobile, setReadyMobile] = useState(mobile10);
   const [listOpen, setListOpen] = useState(false);
@@ -136,7 +137,8 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
   const [openTest, setOpenTest] = useState<{ key: string; where: "visit" | "life" } | null>(null);
   const [showOther, setShowOther] = useState(false);
   const [visitsOpen, setVisitsOpen] = useState(false);
-  const appliedUmr = useRef("");
+  const lockedUmr = (umr || "").trim();
+  const activeUmr = followUmr ? lockedUmr : selectedUmr;
 
   useEffect(() => {
     const timer = setTimeout(() => setReadyMobile(mobile10), 350);
@@ -156,34 +158,29 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     setOpenTest(null);
     setShowOther(false);
     setVisitsOpen(false);
-    appliedUmr.current = "";
   }, [readyMobile]);
 
   useEffect(() => {
+    if (followUmr) return;
     if (!selectedUmr && (mobileQuery.data?.patients.length || 0) > 0) setListOpen(true);
-  }, [mobileQuery.data, selectedUmr]);
+  }, [followUmr, mobileQuery.data, selectedUmr]);
 
   useEffect(() => {
-    const wanted = (umr || "").trim();
-    if (!wanted || wanted === appliedUmr.current || !mobileQuery.data) return;
-    const match = mobileQuery.data.patients.find((patient) => patient.umr === wanted);
-    if (!match) return;
-    appliedUmr.current = wanted;
-    setSelectedUmr(wanted);
+    if (!followUmr) return;
     setListOpen(false);
     setVisitIndex(Number.MAX_SAFE_INTEGER);
     setOpenTest(null);
     setShowOther(false);
     setVisitsOpen(false);
-  }, [umr, mobileQuery.data]);
+  }, [followUmr, lockedUmr]);
 
   const historyQuery = useQuery({
-    queryKey: ["estimate_return_umr", selectedUmr],
-    enabled: !!selectedUmr,
+    queryKey: ["estimate_return_umr", activeUmr],
+    enabled: !!activeUmr,
     queryFn: async () => {
       const [regs, abnormalVisits] = await Promise.all([
-        fetchUmrRegistrations(selectedUmr),
-        fetchAbnormalVisits(selectedUmr),
+        fetchUmrRegistrations(activeUmr),
+        fetchAbnormalVisits(activeUmr),
       ]);
       const history = buildUmrReturnHistory(regs, abnormalVisits);
       const packages = await fetchPackageContents(history.tests.map((test) => test.testId));
@@ -198,17 +195,18 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
   const visitRegistrationId = openTest?.where === "visit" ? visit?.registrationId || "" : "";
 
   const resultQuery = useQuery({
-    queryKey: ["estimate_abnormal_rows", selectedUmr, openTest?.where, openTest?.key, visitRegistrationId],
-    enabled: !!selectedUmr && !!openTest?.key && (openTest.where !== "visit" || !!visitRegistrationId),
+    queryKey: ["estimate_abnormal_rows", activeUmr, openTest?.where, openTest?.key, visitRegistrationId],
+    enabled: !!activeUmr && !!openTest?.key && (openTest.where !== "visit" || !!visitRegistrationId),
     queryFn: () => openTest?.where === "visit"
-      ? fetchVisitAbnormal(selectedUmr, openTest.key, visitRegistrationId)
-      : fetchLastAbnormal(selectedUmr, openTest!.key),
+      ? fetchVisitAbnormal(activeUmr, openTest.key, visitRegistrationId)
+      : fetchLastAbnormal(activeUmr, openTest!.key),
   });
 
   if (mobile10.length !== 10) return null;
+  if (followUmr && !activeUmr) return null;
 
   const summary = mobileQuery.data;
-  const selected = summary?.patients.find((patient) => patient.umr === selectedUmr);
+  const selected = summary?.patients.find((patient) => patient.umr === activeUmr);
   const visitFirst = visits[0]?.registeredOn;
   const visitLast = visits[visits.length - 1]?.registeredOn;
   const selectedFirst = !selected?.firstVisit || (visitFirst && Date.parse(visitFirst) < Date.parse(selected.firstVisit)) ? visitFirst || selected?.firstVisit : selected.firstVisit;
@@ -324,18 +322,18 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
   return (
     <div className="rounded-md border bg-muted/40 p-2 space-y-2">
-      {mobileQuery.isLoading && <p className="text-xs text-muted-foreground">Checking this number…</p>}
-      {mobileQuery.isError && <p className="text-xs text-destructive">Could not load earlier visits.</p>}
-      {summary && summary.patients.length === 0 && !summary.firstVisit && (
+      {mobileQuery.isLoading && !followUmr && <p className="text-xs text-muted-foreground">Checking this number…</p>}
+      {mobileQuery.isError && !followUmr && <p className="text-xs text-destructive">Could not load earlier visits.</p>}
+      {!followUmr && summary && summary.patients.length === 0 && !summary.firstVisit && (
         <p className="text-xs text-muted-foreground">No earlier visit on this number.</p>
       )}
-      {summary && summary.patients.length > 0 && !selected && (
+      {!followUmr && summary && summary.patients.length > 0 && !selected && (
         <p className="text-sm font-semibold">
           {summary.patients.length} patient{summary.patients.length === 1 ? "" : "s"}
         </p>
       )}
 
-      {listOpen && summary && summary.patients.length > 0 && (
+      {!followUmr && listOpen && summary && summary.patients.length > 0 && (
         <div className="divide-y rounded-md border bg-background">
           {summary.patients.map((patient) => (
             <button
@@ -359,18 +357,22 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
         </div>
       )}
 
-      {selected && (
+      {(followUmr ? !!activeUmr : !!selected) && (
         <div className="space-y-2">
+          {selected && (
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{selected.displayName}</p>
               <p className="text-xs text-muted-foreground">{selected.umr}</p>
               <p className="text-xs text-muted-foreground">First {dayLabel(selectedFirst)} · Last {dayLabel(selectedLast)}</p>
             </div>
+            {!followUmr && (
             <button type="button" className="shrink-0 text-xs text-primary" onClick={() => { setSelectedUmr(""); setListOpen(true); }}>
               Change
             </button>
+            )}
           </div>
+          )}
 
           {historyQuery.isLoading && <p className="text-xs text-muted-foreground">Loading tests…</p>}
           {historyQuery.isError && <p className="text-xs text-destructive">Could not load this patient's tests.</p>}

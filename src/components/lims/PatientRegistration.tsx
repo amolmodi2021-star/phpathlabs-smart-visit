@@ -1209,6 +1209,7 @@ const PatientRegistration = ({
               selectedIds={selectedTests.map((test) => test.test_id)}
               onAddTest={addTest}
               umr={umrNumber}
+              followUmr
               onUseName={(name) => {
                 if (patientLocked) return;
                 if (!patientName.trim() && name && name !== "—") setPatientName(name.toUpperCase());
