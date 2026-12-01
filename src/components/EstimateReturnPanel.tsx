@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { differenceInMonths, format } from "date-fns";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { mobileLast10 } from "@/lib/knownAddresses";
 import {
@@ -49,12 +49,30 @@ function agoLabel(iso: string | null | undefined): string {
   return `${years}yr ${months}mo`;
 }
 
-function LifetimeFacts({ iso, times }: { iso: string; times: number }) {
+function LifetimeLine({
+  name,
+  iso,
+  times,
+  indent = false,
+  compact = false,
+  action,
+}: {
+  name: ReactNode;
+  iso: string;
+  times: number;
+  indent?: boolean;
+  compact?: boolean;
+  action: ReactNode;
+}) {
   return (
-    <div className="mt-0.5 grid grid-cols-[5.4rem_4.6rem_2.4rem] gap-x-2 text-xs text-muted-foreground">
-      <span className="whitespace-nowrap">{dayLabel(iso)}</span>
-      <span className="whitespace-nowrap">{agoLabel(iso)}</span>
-      <span className="whitespace-nowrap text-right tabular-nums">{times}×</span>
+    <div className={`grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 px-2 md:grid-cols-[minmax(0,1fr)_5.25rem_4.5rem_2.25rem_4.25rem] md:items-center ${compact ? "py-1" : "py-1.5"}`}>
+      <div className={`col-start-1 row-start-1 min-w-0 ${indent ? "pl-3" : ""}`}>{name}</div>
+      <div className="col-start-1 row-start-2 mt-0.5 grid grid-cols-[5.4rem_4.6rem_2.4rem] gap-x-2 text-xs text-muted-foreground md:contents">
+        <span className="whitespace-nowrap md:col-start-2 md:row-start-1">{dayLabel(iso)}</span>
+        <span className="whitespace-nowrap md:col-start-3 md:row-start-1">{agoLabel(iso)}</span>
+        <span className="whitespace-nowrap text-right tabular-nums md:col-start-4 md:row-start-1">{times}×</span>
+      </div>
+      <div className="col-start-2 row-start-1 self-start md:col-start-5 md:row-start-1 md:self-center">{action}</div>
     </div>
   );
 }
@@ -116,6 +134,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
   const [visitIndex, setVisitIndex] = useState(Number.MAX_SAFE_INTEGER);
   const [openTest, setOpenTest] = useState<{ key: string; where: "visit" | "life" } | null>(null);
   const [showOther, setShowOther] = useState(false);
+  const [visitsOpen, setVisitsOpen] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setReadyMobile(mobile10), 350);
@@ -134,6 +153,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     setVisitIndex(Number.MAX_SAFE_INTEGER);
     setOpenTest(null);
     setShowOther(false);
+    setVisitsOpen(false);
   }, [readyMobile]);
 
   useEffect(() => {
@@ -238,15 +258,18 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           return (
             <div key={member.testId} className={abnormal ? "bg-warning/10" : undefined}>
               {where === "life" ? (
-                <div className="px-2 py-1">
-                  <div className="flex items-start gap-2">
-                    <button type="button" className="min-w-0 flex-1 break-words pl-3 text-left text-sm leading-snug" onClick={() => toggleResults(member.testId, where)}>
+                <LifetimeLine
+                  compact
+                  indent
+                  iso={member.lastBookedOn}
+                  times={member.timesBooked}
+                  name={(
+                    <button type="button" className="block w-full min-w-0 break-words text-left text-sm leading-snug md:truncate" onClick={() => toggleResults(member.testId, where)}>
                       {member.testName}
                     </button>
-                    {renderAdd(member.testId, member.testName)}
-                  </div>
-                  <LifetimeFacts iso={member.lastBookedOn} times={member.timesBooked} />
-                </div>
+                  )}
+                  action={renderAdd(member.testId, member.testName)}
+                />
               ) : (
                 <div className="flex items-center gap-2 px-2 py-0.5">
                   <button type="button" className="min-w-0 flex-1 truncate pl-3 text-left text-sm" onClick={() => toggleResults(member.testId, where)}>
@@ -265,19 +288,18 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
   const renderLifetimeRow = (test: LifetimeTest) => (
     <div key={test.key} className={!test.isPackage && test.everAbnormal ? "bg-warning/10" : undefined}>
-      <div className="px-2 py-1.5">
-        <div className="flex items-start gap-2">
-          {test.isPackage ? (
-            <span className="min-w-0 flex-1 break-words text-sm leading-snug" title={test.testName}>{`(${test.testName})`}</span>
-          ) : (
-            <button type="button" className="min-w-0 flex-1 break-words text-left text-sm leading-snug" title={test.testName} onClick={() => toggleResults(test.key, "life")}>
-              {test.testName}
-            </button>
-          )}
-          {renderAdd(test.testId, test.testName)}
-        </div>
-        <LifetimeFacts iso={test.lastBookedOn} times={test.timesBooked} />
-      </div>
+      <LifetimeLine
+        iso={test.lastBookedOn}
+        times={test.timesBooked}
+        name={test.isPackage ? (
+          <span className="block min-w-0 break-words text-sm leading-snug md:truncate" title={test.testName}>{`(${test.testName})`}</span>
+        ) : (
+          <button type="button" className="block w-full min-w-0 break-words text-left text-sm leading-snug md:truncate" title={test.testName} onClick={() => toggleResults(test.key, "life")}>
+            {test.testName}
+          </button>
+        )}
+        action={renderAdd(test.testId, test.testName)}
+      />
       {renderIncluded(test.includedTests, "life")}
       {!test.isPackage && renderHistory(test.key, "life")}
     </div>
@@ -309,6 +331,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                 setVisitIndex(Number.MAX_SAFE_INTEGER);
                 setOpenTest(null);
                 setShowOther(false);
+                setVisitsOpen(false);
                 onUseName(patient.displayName);
               }}
             >
@@ -335,36 +358,48 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           {historyQuery.isLoading && <p className="text-xs text-muted-foreground">Loading tests…</p>}
           {historyQuery.isError && <p className="text-xs text-destructive">Could not load this patient's tests.</p>}
 
-          {visit && (
+          {visits.length > 0 && (
             <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={safeIndex === 0} onClick={() => showVisit(safeIndex - 1)}>
-                  <ChevronLeft className="h-4 w-4" />
-                </Button>
-                <p className="text-center text-xs">
-                  Visit {safeIndex + 1} of {visits.length}
-                  <span className="block text-muted-foreground">{dayLabel(visit.registeredOn)}</span>
-                </p>
-                <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={safeIndex >= visits.length - 1} onClick={() => showVisit(safeIndex + 1)}>
-                  <ChevronRight className="h-4 w-4" />
-                </Button>
-              </div>
-              {visit.tests.map((test) => (
-                <div key={test.key} className={`rounded-md border ${!test.isPackage && test.abnormalThisVisit ? "border-warning/50 bg-warning/10" : "bg-background"}`}>
-                  <div className="flex items-start gap-2 px-2 py-1.5">
-                    {test.isPackage ? (
-                      <span className="min-w-0 flex-1 text-left text-sm">{`(${test.testName})`}</span>
-                    ) : (
-                      <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => toggleResults(test.key, "visit")}>
-                        {test.testName}
-                      </button>
-                    )}
-                    {renderAdd(test.testId, test.testName)}
+              <button
+                type="button"
+                className="flex w-full items-center justify-between rounded-md border bg-background px-2 py-1.5 text-left text-xs font-medium"
+                onClick={() => setVisitsOpen((open) => !open)}
+              >
+                <span>Visits ({visits.length})</span>
+                <ChevronDown className={`h-3.5 w-3.5 transition-transform ${visitsOpen ? "rotate-180" : ""}`} />
+              </button>
+              {visitsOpen && visit && (
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={safeIndex === 0} onClick={() => showVisit(safeIndex - 1)}>
+                      <ChevronLeft className="h-4 w-4" />
+                    </Button>
+                    <p className="text-center text-xs">
+                      Visit {safeIndex + 1} of {visits.length}
+                      <span className="block text-muted-foreground">{dayLabel(visit.registeredOn)}</span>
+                    </p>
+                    <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={safeIndex >= visits.length - 1} onClick={() => showVisit(safeIndex + 1)}>
+                      <ChevronRight className="h-4 w-4" />
+                    </Button>
                   </div>
-                  {renderIncluded(test.includedTests, "visit")}
-                  {!test.isPackage && renderHistory(test.key, "visit")}
+                  {visit.tests.map((test) => (
+                    <div key={test.key} className={`rounded-md border ${!test.isPackage && test.abnormalThisVisit ? "border-warning/50 bg-warning/10" : "bg-background"}`}>
+                      <div className="flex items-start gap-2 px-2 py-1.5">
+                        {test.isPackage ? (
+                          <span className="min-w-0 flex-1 text-left text-sm">{`(${test.testName})`}</span>
+                        ) : (
+                          <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => toggleResults(test.key, "visit")}>
+                            {test.testName}
+                          </button>
+                        )}
+                        {renderAdd(test.testId, test.testName)}
+                      </div>
+                      {renderIncluded(test.includedTests, "visit")}
+                      {!test.isPackage && renderHistory(test.key, "visit")}
+                    </div>
+                  ))}
                 </div>
-              ))}
+              )}
             </div>
           )}
 
@@ -372,12 +407,12 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Lifetime</p>
               <div className="divide-y overflow-hidden rounded-md border bg-background">
-                <div className="px-2 py-1 text-[11px] text-muted-foreground">
-                  <span>Test</span>
-                  <div className="mt-0.5 grid grid-cols-[5.4rem_4.6rem_2.4rem] gap-x-2">
-                    <span>Last</span>
-                    <span>Ago</span>
-                    <span className="text-right">Times</span>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-2 px-2 py-1 text-[11px] text-muted-foreground md:grid-cols-[minmax(0,1fr)_5.25rem_4.5rem_2.25rem_4.25rem] md:items-center">
+                  <span className="col-start-1 row-start-1">Test</span>
+                  <div className="col-start-1 row-start-2 mt-0.5 grid grid-cols-[5.4rem_4.6rem_2.4rem] gap-x-2 md:contents">
+                    <span className="md:col-start-2 md:row-start-1">Last</span>
+                    <span className="md:col-start-3 md:row-start-1">Ago</span>
+                    <span className="text-right md:col-start-4 md:row-start-1">Times</span>
                   </div>
                 </div>
                 {abnormal.map(renderLifetimeRow)}
