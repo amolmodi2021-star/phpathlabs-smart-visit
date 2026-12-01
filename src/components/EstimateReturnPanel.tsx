@@ -6,11 +6,12 @@ import { Button } from "@/components/ui/button";
 import { mobileLast10 } from "@/lib/knownAddresses";
 import {
   buildUmrReturnHistory,
+  fetchAbnormalTestIds,
+  fetchLastAbnormal,
   fetchRegistrationsForMobile,
-  fetchUmrReturnRows,
+  fetchUmrRegistrations,
   summarizeMobileRegistrations,
-  type LifetimeTest,
-  type ResultPoint,
+  type LastAbnormalRow,
 } from "@/lib/estimateReturnHistory";
 
 type CatalogTest = { id: string; test_name?: string };
@@ -37,25 +38,47 @@ function flagLabel(flag: string, abnormal: boolean): string {
   return abnormal ? "Abnormal" : "";
 }
 
-function ResultLines({ test, points }: { test: LifetimeTest; points: ResultPoint[] }) {
-  if (points.length === 0) {
-    return <p className="px-2 pb-2 text-xs text-muted-foreground">No approved result yet</p>;
+function resultText(row: LastAbnormalRow): string {
+  const value = row.value;
+  if (!row.unit || value.toLowerCase().includes(row.unit.toLowerCase())) return value;
+  return `${value} ${row.unit}`;
+}
+
+function nameText(row: LastAbnormalRow): string {
+  const test = row.testName;
+  const parameter = row.parameterName;
+  if (test && parameter && test.toLowerCase() !== parameter.toLowerCase()) return `${test} / ${parameter}`;
+  return parameter || test || "—";
+}
+
+function ResultTable({ rows }: { rows: LastAbnormalRow[] }) {
+  if (rows.length === 0) {
+    return <p className="px-2 pb-2 text-xs text-muted-foreground">No abnormal result</p>;
   }
   return (
-    <div className="space-y-1 px-2 pb-2">
-      {points.map((point, index) => {
-        const showParameter = point.parameterName && point.parameterName.toLowerCase() !== test.testName.toLowerCase();
-        const mark = flagLabel(point.flag, point.abnormal);
-        return (
-          <p key={`${point.registrationId}-${point.parameterName}-${index}`} className={`text-xs leading-snug ${point.abnormal ? "font-medium text-warning" : "text-muted-foreground"}`}>
-            {dayLabel(point.registeredOn)}
-            {showParameter ? ` · ${point.parameterName}` : ""}
-            {` · ${point.value}${point.unit ? ` ${point.unit}` : ""}`}
-            {` · ${point.referenceRange || "—"}`}
-            {mark ? ` · ${mark}` : ""}
-          </p>
-        );
-      })}
+    <div className="overflow-x-auto px-1 pb-2">
+      <table className="w-full min-w-[34rem] border-collapse text-left text-[11px]">
+        <thead>
+          <tr className="border-b text-muted-foreground">
+            <th className="px-1 py-1 font-medium">Date</th>
+            <th className="px-1 py-1 font-medium">Test / Parameter</th>
+            <th className="px-1 py-1 font-medium">Result</th>
+            <th className="px-1 py-1 font-medium">Reference range</th>
+            <th className="px-1 py-1 font-medium">High / Low</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, index) => (
+            <tr key={`${row.parameterName}-${index}`} className="border-b border-border/60 align-top">
+              <td className="whitespace-nowrap px-1 py-1">{dayLabel(row.registeredOn)}</td>
+              <td className="px-1 py-1">{nameText(row)}</td>
+              <td className="whitespace-nowrap px-1 py-1">{resultText(row)}</td>
+              <td className="px-1 py-1">{row.referenceRange || "—"}</td>
+              <td className="whitespace-nowrap px-1 py-1 font-medium text-warning">{flagLabel(row.flag, true)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -68,7 +91,6 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
   const [visitIndex, setVisitIndex] = useState(Number.MAX_SAFE_INTEGER);
   const [openTest, setOpenTest] = useState<{ key: string; where: "visit" | "life" } | null>(null);
   const [showOther, setShowOther] = useState(false);
-  const [showAllResults, setShowAllResults] = useState(false);
 
   useEffect(() => {
     const timer = setTimeout(() => setReadyMobile(mobile10), 350);
@@ -93,9 +115,18 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     queryKey: ["estimate_return_umr", selectedUmr],
     enabled: !!selectedUmr,
     queryFn: async () => {
-      const { regs, reports } = await fetchUmrReturnRows(selectedUmr);
-      return buildUmrReturnHistory(regs, reports);
+      const [regs, abnormalIds] = await Promise.all([
+        fetchUmrRegistrations(selectedUmr),
+        fetchAbnormalTestIds(selectedUmr),
+      ]);
+      return buildUmrReturnHistory(regs, abnormalIds);
     },
+  });
+
+  const resultQuery = useQuery({
+    queryKey: ["estimate_last_abnormal", selectedUmr, openTest?.key],
+    enabled: !!selectedUmr && !!openTest?.key,
+    queryFn: () => fetchLastAbnormal(selectedUmr, openTest!.key),
   });
 
   if (mobile10.length !== 10) return null;
@@ -119,7 +150,6 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
   };
 
   const toggleResults = (key: string, where: "visit" | "life") => {
-    setShowAllResults(false);
     setOpenTest((prev) => (prev?.key === key && prev.where === where ? null : { key, where }));
   };
 
@@ -142,20 +172,11 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     );
   };
 
-  const renderHistory = (test: LifetimeTest | undefined, where: "visit" | "life") => {
-    if (!test || openTest?.key !== test.key || openTest.where !== where) return null;
-    const points = test.points;
-    const visible = points.length <= 8 || showAllResults ? points : points.filter((point) => point.abnormal);
-    return (
-      <div>
-        <ResultLines test={test} points={visible} />
-        {points.length > 8 && !showAllResults && (
-          <button type="button" className="px-2 pb-2 text-xs text-primary" onClick={() => setShowAllResults(true)}>
-            Show all {points.length} results
-          </button>
-        )}
-      </div>
-    );
+  const renderHistory = (testId: string, where: "visit" | "life") => {
+    if (openTest?.key !== testId || openTest.where !== where) return null;
+    if (resultQuery.isLoading) return <p className="px-2 pb-2 text-xs text-muted-foreground">Loading last abnormal result…</p>;
+    if (resultQuery.isError) return <p className="px-2 pb-2 text-xs text-destructive">Could not load this result.</p>;
+    return <ResultTable rows={resultQuery.data || []} />;
   };
 
   return (
@@ -235,21 +256,18 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>
-              {visit.tests.map((test) => {
-                const full = history?.tests.find((item) => item.key === test.key);
-                return (
-                  <div key={test.key} className={`rounded-md border ${test.everAbnormal ? "border-warning/50 bg-warning/10" : "bg-background"}`}>
-                    <div className="flex items-center gap-2 px-2 py-1.5">
-                      <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => full && toggleResults(test.key, "visit")}>
-                        {test.testName}
-                        {test.everAbnormal && <span className="text-warning"> · was abnormal</span>}
-                      </button>
-                      {renderAdd(test.testId, test.testName)}
-                    </div>
-                    {renderHistory(full, "visit")}
+              {visit.tests.map((test) => (
+                <div key={test.key} className={`rounded-md border ${test.everAbnormal ? "border-warning/50 bg-warning/10" : "bg-background"}`}>
+                  <div className="flex items-center gap-2 px-2 py-1.5">
+                    <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => toggleResults(test.key, "visit")}>
+                      {test.testName}
+                      {test.everAbnormal && <span className="text-warning"> · was abnormal</span>}
+                    </button>
+                    {renderAdd(test.testId, test.testName)}
                   </div>
-                );
-              })}
+                  {renderHistory(test.key, "visit")}
+                </div>
+              ))}
             </div>
           )}
 
@@ -266,7 +284,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                     </button>
                     {renderAdd(test.testId, test.testName)}
                   </div>
-                  {renderHistory(test, "life")}
+                  {renderHistory(test.key, "life")}
                 </div>
               ))}
               {other.length > 0 && abnormal.length > 0 && (
@@ -283,7 +301,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                     </button>
                     {renderAdd(test.testId, test.testName)}
                   </div>
-                  {renderHistory(test, "life")}
+                  {renderHistory(test.key, "life")}
                 </div>
               ))}
             </div>
