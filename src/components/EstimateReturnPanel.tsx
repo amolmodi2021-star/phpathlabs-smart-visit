@@ -130,6 +130,10 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     setShowOther(false);
   }, [readyMobile]);
 
+  useEffect(() => {
+    if (!selectedUmr && (mobileQuery.data?.patients.length || 0) > 0) setListOpen(true);
+  }, [mobileQuery.data, selectedUmr]);
+
   const mobileQuery = useQuery({
     queryKey: ["estimate_return_mobile", readyMobile],
     enabled: readyMobile.length === 10,
@@ -168,6 +172,10 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
   const summary = mobileQuery.data;
   const selected = summary?.patients.find((patient) => patient.umr === selectedUmr);
+  const visitFirst = visits[0]?.registeredOn;
+  const visitLast = visits[visits.length - 1]?.registeredOn;
+  const selectedFirst = !selected?.firstVisit || (visitFirst && Date.parse(visitFirst) < Date.parse(selected.firstVisit)) ? visitFirst || selected?.firstVisit : selected.firstVisit;
+  const selectedLast = !selected?.lastVisit || (visitLast && Date.parse(visitLast) > Date.parse(selected.lastVisit)) ? visitLast || selected?.lastVisit : selected.lastVisit;
   const abnormal = (history?.tests || []).filter((test) => test.everAbnormal);
   const other = (history?.tests || []).filter((test) => !test.everAbnormal);
   const selectedSet = new Set(selectedIds);
@@ -282,22 +290,10 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
       {summary && summary.patients.length === 0 && !summary.firstVisit && (
         <p className="text-xs text-muted-foreground">No earlier visit on this number.</p>
       )}
-      {summary && (summary.patients.length > 0 || summary.firstVisit) && (
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          {summary.patients.length > 0 ? (
-            <button
-              type="button"
-              className="min-h-8 font-semibold underline-offset-2 hover:underline"
-              onClick={() => setListOpen((open) => !open)}
-            >
-              {summary.patients.length} patient{summary.patients.length === 1 ? "" : "s"}
-            </button>
-          ) : (
-            <span className="font-semibold">0 patients</span>
-          )}
-          <span className="text-xs text-muted-foreground">First {dayLabel(summary.firstVisit)}</span>
-          <span className="text-xs text-muted-foreground">Last {dayLabel(summary.lastVisit)}</span>
-        </div>
+      {summary && summary.patients.length > 0 && !selected && (
+        <p className="text-sm font-semibold">
+          {summary.patients.length} patient{summary.patients.length === 1 ? "" : "s"}
+        </p>
       )}
 
       {listOpen && summary && summary.patients.length > 0 && (
@@ -329,6 +325,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{selected.displayName}</p>
               <p className="text-xs text-muted-foreground">{selected.umr}</p>
+              <p className="text-xs text-muted-foreground">First {dayLabel(selectedFirst)} · Last {dayLabel(selectedLast)}</p>
             </div>
             <button type="button" className="shrink-0 text-xs text-primary" onClick={() => { setSelectedUmr(""); setListOpen(true); }}>
               Change

@@ -15,7 +15,17 @@ describe("estimate return history", () => {
       reg({ id: "4", created_at: "2026-11-21T08:00:00.000Z", umr_number: "", patient_name: "WALK IN", bill_cancelled: true }),
     ]);
     expect(summary.patients).toHaveLength(2);
-    expect(summary.patients[0]).toMatchObject({ umr: "UMR2", displayName: "Mrs. PRIYA" });
+    expect(summary.patients[0]).toMatchObject({
+      umr: "UMR2",
+      displayName: "Mrs. PRIYA",
+      firstVisit: "2026-11-20T08:00:00.000Z",
+      lastVisit: "2026-11-20T08:00:00.000Z",
+    });
+    expect(summary.patients[1]).toMatchObject({
+      umr: "UMR1",
+      firstVisit: "2024-01-12T08:00:00.000Z",
+      lastVisit: "2025-03-01T08:00:00.000Z",
+    });
     expect(summary.firstVisit).toBe("2024-01-12T08:00:00.000Z");
     expect(summary.lastVisit).toBe("2026-11-20T08:00:00.000Z");
   });

@@ -29,6 +29,8 @@ export type ApprovedHistoryRow = {
 export type ReturnPatient = {
   umr: string;
   displayName: string;
+  firstVisit: string;
+  lastVisit: string;
 };
 
 export type MobileReturnSummary = {
@@ -141,7 +143,7 @@ export function summarizeMobileRegistrations(rows: RegistrationHistoryRow[]): Mo
   const live = rows.filter((row) => !row.bill_cancelled && row.created_at);
   let firstVisit: string | null = null;
   let lastVisit: string | null = null;
-  const patients = new Map<string, { umr: string; displayName: string; at: number }>();
+  const patients = new Map<string, { umr: string; displayName: string; at: number; firstVisit: string; lastVisit: string }>();
 
   for (const row of live) {
     const at = timeOf(row.created_at);
@@ -149,19 +151,29 @@ export function summarizeMobileRegistrations(rows: RegistrationHistoryRow[]): Mo
     if (!lastVisit || at > timeOf(lastVisit)) lastVisit = row.created_at;
     const umr = umrKey(row.umr_number);
     if (!umr) continue;
+    const name = formatPatientDisplayName(row.title, row.patient_name, row.gender);
     const prev = patients.get(umr);
-    if (prev && prev.at > at) continue;
-    patients.set(umr, {
-      umr,
-      displayName: formatPatientDisplayName(row.title, row.patient_name, row.gender),
-      at,
-    });
+    if (!prev) {
+      patients.set(umr, { umr, displayName: name, at, firstVisit: row.created_at, lastVisit: row.created_at });
+      continue;
+    }
+    if (at < timeOf(prev.firstVisit)) prev.firstVisit = row.created_at;
+    if (at >= prev.at) {
+      prev.at = at;
+      prev.lastVisit = row.created_at;
+      prev.displayName = name;
+    }
   }
 
   return {
     patients: Array.from(patients.values())
       .sort((a, b) => b.at - a.at)
-      .map(({ umr, displayName }) => ({ umr, displayName })),
+      .map(({ umr, displayName, firstVisit: patientFirst, lastVisit: patientLast }) => ({
+        umr,
+        displayName,
+        firstVisit: patientFirst,
+        lastVisit: patientLast,
+      })),
     firstVisit,
     lastVisit,
   };
