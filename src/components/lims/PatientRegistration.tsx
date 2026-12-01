@@ -1202,21 +1202,6 @@ const PatientRegistration = ({
             )}
           </div>
 
-          {visitType !== "pickup_point" && !pickupPointId && (
-            <EstimateReturnHistory
-              mobile={mobileNumber}
-              catalog={tests}
-              selectedIds={selectedTests.map((test) => test.test_id)}
-              onAddTest={addTest}
-              umr={umrNumber}
-              followUmr
-              onUseName={(name) => {
-                if (patientLocked) return;
-                if (!patientName.trim() && name && name !== "—") setPatientName(name.toUpperCase());
-              }}
-            />
-          )}
-
           {willCreateNewUmr && (existingOnMobileCount ?? 0) > 0 && (
             <div
               role="alert"
@@ -1388,6 +1373,21 @@ const PatientRegistration = ({
           )}
 
 
+
+          {visitType !== "pickup_point" && !pickupPointId && (
+            <EstimateReturnHistory
+              mobile={mobileNumber}
+              catalog={tests}
+              selectedIds={selectedTests.map((test) => test.test_id)}
+              onAddTest={addTest}
+              umr={umrNumber}
+              followUmr
+              onUseName={(name) => {
+                if (patientLocked) return;
+                if (!patientName.trim() && name && name !== "—") setPatientName(name.toUpperCase());
+              }}
+            />
+          )}
 
           {/* Test Selection */}
           <div>
