@@ -215,22 +215,55 @@ export function pickLastAbnormal(
       if (!prev || line.approvalAt >= prev.approvalAt) best.set(key, line);
     }
   }
-  const abnormal = Array.from(best.values()).filter((line) => isAbnormalFlag(line.flag));
+  return rowsFromVisit(Array.from(best.values()), null);
+}
+
+function toAbnormalRow(line: SnapshotLine): LastAbnormalRow {
+  return {
+    registeredOn: line.registeredOn,
+    testName: line.testName,
+    parameterName: line.parameterName,
+    value: line.value,
+    unit: line.unit,
+    referenceRange: line.referenceRange,
+    flag: line.flag,
+  };
+}
+
+function rowsFromVisit(lines: SnapshotLine[], registrationId: string | null): LastAbnormalRow[] {
+  const abnormal = lines.filter((line) => isAbnormalFlag(line.flag));
   if (abnormal.length === 0) return [];
-  abnormal.sort((a, b) => timeOf(b.registeredOn) - timeOf(a.registeredOn));
-  const latestVisit = abnormal[0].registrationId;
+  const visitId = registrationId || [...abnormal].sort((a, b) => timeOf(b.registeredOn) - timeOf(a.registeredOn))[0].registrationId;
   return abnormal
-    .filter((line) => line.registrationId === latestVisit)
+    .filter((line) => line.registrationId === visitId)
     .sort((a, b) => a.parameterName.localeCompare(b.parameterName))
-    .map((line) => ({
-      registeredOn: line.registeredOn,
-      testName: line.testName,
-      parameterName: line.parameterName,
-      value: line.value,
-      unit: line.unit,
-      referenceRange: line.referenceRange,
-      flag: line.flag,
-    }));
+    .map(toAbnormalRow);
+}
+
+/** Abnormal parameters of this test on one registration, not the patient's latest abnormal visit. */
+export function pickVisitAbnormal(
+  reports: ApprovedHistoryRow[],
+  registrations: RegistrationHistoryRow[],
+  testId: string,
+  registrationId: string,
+): LastAbnormalRow[] {
+  const wanted = testId.trim();
+  const visitId = registrationId.trim();
+  if (!wanted || !visitId) return [];
+  const registeredOn = new Map<string, string>();
+  for (const row of registrations) {
+    if (!row.bill_cancelled && row.created_at) registeredOn.set(row.id, row.created_at);
+  }
+  const best = new Map<string, SnapshotLine>();
+  for (const report of reports) {
+    for (const line of snapshotLines(report, registeredOn)) {
+      if (line.testId !== wanted || line.registrationId !== visitId) continue;
+      const key = `${line.parameterName.toLowerCase() || line.value}`;
+      const prev = best.get(key);
+      if (!prev || line.approvalAt >= prev.approvalAt) best.set(key, line);
+    }
+  }
+  return rowsFromVisit(Array.from(best.values()), visitId);
 }
 
 export function buildUmrReturnHistory(
@@ -336,6 +369,26 @@ export async function fetchAbnormalTestIds(umr: string): Promise<string[]> {
   return (data || []).map((row: { test_id?: string }) => String(row.test_id || "").trim()).filter(Boolean);
 }
 
+function mapAbnormalRow(row: {
+  registered_on?: string;
+  test_name?: string;
+  parameter_name?: string;
+  result_value?: string;
+  unit?: string;
+  reference_range?: string;
+  flag?: string;
+}): LastAbnormalRow {
+  return {
+    registeredOn: String(row.registered_on || ""),
+    testName: String(row.test_name || "").trim(),
+    parameterName: String(row.parameter_name || "").trim(),
+    value: String(row.result_value || "").trim(),
+    unit: String(row.unit || "").trim(),
+    referenceRange: String(row.reference_range || "").trim(),
+    flag: String(row.flag || "").trim(),
+  };
+}
+
 /** Latest visit where this test was abnormal, abnormal parameters only. */
 export async function fetchLastAbnormal(umr: string, testId: string): Promise<LastAbnormalRow[]> {
   const { supabase } = await import("@/integrations/supabase/client");
@@ -344,21 +397,17 @@ export async function fetchLastAbnormal(umr: string, testId: string): Promise<La
     p_test_id: testId,
   });
   if (error) throw new Error(error.message);
-  return (data || []).map((row: {
-    registered_on?: string;
-    test_name?: string;
-    parameter_name?: string;
-    result_value?: string;
-    unit?: string;
-    reference_range?: string;
-    flag?: string;
-  }) => ({
-    registeredOn: String(row.registered_on || ""),
-    testName: String(row.test_name || "").trim(),
-    parameterName: String(row.parameter_name || "").trim(),
-    value: String(row.result_value || "").trim(),
-    unit: String(row.unit || "").trim(),
-    referenceRange: String(row.reference_range || "").trim(),
-    flag: String(row.flag || "").trim(),
-  }));
+  return (data || []).map(mapAbnormalRow);
+}
+
+/** Abnormal parameters of this test on the selected visit only. */
+export async function fetchVisitAbnormal(umr: string, testId: string, registrationId: string): Promise<LastAbnormalRow[]> {
+  const { supabase } = await import("@/integrations/supabase/client");
+  const { data, error } = await (supabase as any).rpc("estimate_test_visit_abnormal", {
+    p_umr: umr,
+    p_test_id: testId,
+    p_registration_id: registrationId,
+  });
+  if (error) throw new Error(error.message);
+  return (data || []).map(mapAbnormalRow);
 }

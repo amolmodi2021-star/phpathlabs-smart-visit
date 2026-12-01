@@ -8,6 +8,7 @@ import {
   buildUmrReturnHistory,
   fetchAbnormalTestIds,
   fetchLastAbnormal,
+  fetchVisitAbnormal,
   fetchRegistrationsForMobile,
   fetchUmrRegistrations,
   summarizeMobileRegistrations,
@@ -51,9 +52,9 @@ function nameText(row: LastAbnormalRow): string {
   return parameter || test || "—";
 }
 
-function ResultTable({ rows }: { rows: LastAbnormalRow[] }) {
+function ResultTable({ rows, empty }: { rows: LastAbnormalRow[]; empty: string }) {
   if (rows.length === 0) {
-    return <p className="px-2 pb-2 text-xs text-muted-foreground">No abnormal result</p>;
+    return <p className="px-2 pb-2 text-xs text-muted-foreground">{empty}</p>;
   }
   return (
     <div className="overflow-x-auto px-1 pb-2">
@@ -123,19 +124,23 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     },
   });
 
+  const history = historyQuery.data;
+  const visits = history?.visits || [];
+  const safeIndex = visits.length === 0 ? 0 : Math.min(visitIndex, visits.length - 1);
+  const visit = visits[safeIndex];
+  const visitRegistrationId = openTest?.where === "visit" ? visit?.registrationId || "" : "";
+
   const resultQuery = useQuery({
-    queryKey: ["estimate_last_abnormal", selectedUmr, openTest?.key],
-    enabled: !!selectedUmr && !!openTest?.key,
-    queryFn: () => fetchLastAbnormal(selectedUmr, openTest!.key),
+    queryKey: ["estimate_abnormal_rows", selectedUmr, openTest?.where, openTest?.key, visitRegistrationId],
+    enabled: !!selectedUmr && !!openTest?.key && (openTest.where !== "visit" || !!visitRegistrationId),
+    queryFn: () => openTest?.where === "visit"
+      ? fetchVisitAbnormal(selectedUmr, openTest.key, visitRegistrationId)
+      : fetchLastAbnormal(selectedUmr, openTest!.key),
   });
 
   if (mobile10.length !== 10) return null;
 
   const summary = mobileQuery.data;
-  const history = historyQuery.data;
-  const visits = history?.visits || [];
-  const safeIndex = visits.length === 0 ? 0 : Math.min(visitIndex, visits.length - 1);
-  const visit = visits[safeIndex];
   const selected = summary?.patients.find((patient) => patient.umr === selectedUmr);
   const abnormal = (history?.tests || []).filter((test) => test.everAbnormal);
   const other = (history?.tests || []).filter((test) => !test.everAbnormal);
@@ -151,6 +156,16 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
   const toggleResults = (key: string, where: "visit" | "life") => {
     setOpenTest((prev) => (prev?.key === key && prev.where === where ? null : { key, where }));
+  };
+
+  const showVisit = (index: number) => {
+    const next = visits[index];
+    setVisitIndex(index);
+    setOpenTest((prev) => {
+      if (!prev || prev.where !== "visit") return prev;
+      if (next?.tests.some((test) => test.key === prev.key)) return prev;
+      return null;
+    });
   };
 
   const renderAdd = (testId: string, testName: string) => {
@@ -174,9 +189,11 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
   const renderHistory = (testId: string, where: "visit" | "life") => {
     if (openTest?.key !== testId || openTest.where !== where) return null;
-    if (resultQuery.isLoading) return <p className="px-2 pb-2 text-xs text-muted-foreground">Loading last abnormal result…</p>;
+    if (resultQuery.isLoading) {
+      return <p className="px-2 pb-2 text-xs text-muted-foreground">{where === "visit" ? "Loading this visit…" : "Loading last abnormal result…"}</p>;
+    }
     if (resultQuery.isError) return <p className="px-2 pb-2 text-xs text-destructive">Could not load this result.</p>;
-    return <ResultTable rows={resultQuery.data || []} />;
+    return <ResultTable rows={resultQuery.data || []} empty={where === "visit" ? "No abnormal result on this visit" : "No abnormal result"} />;
   };
 
   return (
@@ -245,14 +262,14 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           {visit && (
             <div className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={safeIndex === 0} onClick={() => { setVisitIndex(safeIndex - 1); setOpenTest(null); }}>
+                <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={safeIndex === 0} onClick={() => showVisit(safeIndex - 1)}>
                   <ChevronLeft className="h-4 w-4" />
                 </Button>
                 <p className="text-center text-xs">
                   Visit {safeIndex + 1} of {visits.length}
                   <span className="block text-muted-foreground">{dayLabel(visit.registeredOn)}</span>
                 </p>
-                <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={safeIndex >= visits.length - 1} onClick={() => { setVisitIndex(safeIndex + 1); setOpenTest(null); }}>
+                <Button type="button" size="icon" variant="outline" className="h-8 w-8" disabled={safeIndex >= visits.length - 1} onClick={() => showVisit(safeIndex + 1)}>
                   <ChevronRight className="h-4 w-4" />
                 </Button>
               </div>

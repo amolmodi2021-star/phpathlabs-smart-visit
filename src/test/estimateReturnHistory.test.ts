@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { buildUmrReturnHistory, pickLastAbnormal, summarizeMobileRegistrations, type RegistrationHistoryRow } from "@/lib/estimateReturnHistory";
+import { buildUmrReturnHistory, pickLastAbnormal, pickVisitAbnormal, summarizeMobileRegistrations, type RegistrationHistoryRow } from "@/lib/estimateReturnHistory";
 
 function reg(partial: Partial<RegistrationHistoryRow> & Pick<RegistrationHistoryRow, "id" | "created_at">): RegistrationHistoryRow {
   return { bill_cancelled: false, ...partial };
@@ -89,5 +89,25 @@ describe("estimate return history", () => {
         flag: "L",
       },
     ]);
+    expect(pickVisitAbnormal(
+      [
+        {
+          registration_id: "a",
+          test_results: [
+            { test_id: "cbc", test_name: "CBC", parameter_name: "PCV", result_value: "38", reference_range: "40-50", flag: "L", unit: "%" },
+            { test_id: "cbc", test_name: "CBC", parameter_name: "WBC", result_value: "7000", reference_range: "4000-11000", flag: "N", unit: "/µL" },
+          ],
+        },
+        {
+          registration_id: "b",
+          test_results: [
+            { test_id: "cbc", test_name: "CBC", parameter_name: "Haemoglobin", result_value: "12.2", reference_range: "13-17", flag: "L", unit: "g/dL" },
+          ],
+        },
+      ],
+      [reg({ id: "a", created_at: "2026-09-04T04:30:00.000Z" })],
+      "cbc",
+      "a",
+    ).map((row) => row.parameterName)).toEqual(["PCV"]);
   });
 });
