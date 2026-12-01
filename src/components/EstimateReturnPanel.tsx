@@ -373,7 +373,9 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{selected.displayName}</p>
               {!isNamedOnlyPatient(selected.umr) && <p className="text-xs text-muted-foreground">{selected.umr}</p>}
-              <p className="text-xs text-muted-foreground">First {dayLabel(selectedFirst)} · Last {dayLabel(selectedLast)}</p>
+              {(selectedFirst || selectedLast) && (
+                <p className="text-xs text-muted-foreground">First {dayLabel(selectedFirst)} · Last {dayLabel(selectedLast)}</p>
+              )}
             </div>
             {!followUmr && (
             <button type="button" className="shrink-0 text-xs text-primary" onClick={() => { setSelectedUmr(""); setListOpen(true); }}>
@@ -385,12 +387,6 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
           {historyQuery.isLoading && <p className="text-xs text-muted-foreground">Loading tests…</p>}
           {historyQuery.isError && <p className="text-xs text-destructive">Could not load this patient's tests.</p>}
-          {isNamedOnlyPatient(activeUmr) && (
-            <p className="text-xs text-muted-foreground">No UMR on file, so earlier tests cannot be listed.</p>
-          )}
-          {history && visits.length === 0 && history.tests.length === 0 && (
-            <p className="text-xs text-muted-foreground">No tests booked for this patient yet.</p>
-          )}
 
           {visits.length > 0 && (
             <div className="space-y-1">
@@ -458,9 +454,6 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                 {(showOther || abnormal.length === 0) && other.map(renderLifetimeRow)}
               </div>
             </div>
-          )}
-          {history && history.tests.length === 0 && !historyQuery.isLoading && (
-            <p className="text-xs text-muted-foreground">No tests booked for this UMR.</p>
           )}
         </div>
       )}
