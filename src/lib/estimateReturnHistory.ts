@@ -60,7 +60,7 @@ export type VisitTests = {
   registrationId: string;
   registeredOn: string;
   invoice: string;
-  tests: { key: string; testId: string; testName: string; everAbnormal: boolean }[];
+  tests: { key: string; testId: string; testName: string; abnormalThisVisit: boolean }[];
 };
 
 export type UmrReturnHistory = {
@@ -266,11 +266,21 @@ export function pickVisitAbnormal(
   return rowsFromVisit(Array.from(best.values()), visitId);
 }
 
+export type AbnormalVisit = { registrationId: string; testId: string };
+
 export function buildUmrReturnHistory(
   registrations: RegistrationHistoryRow[],
-  abnormalTestIds: Iterable<string>,
+  abnormalVisits: Iterable<AbnormalVisit>,
 ): UmrReturnHistory {
-  const abnormal = new Set(Array.from(abnormalTestIds, (id) => id.trim()).filter(Boolean));
+  const onVisit = new Set<string>();
+  const abnormalTests = new Set<string>();
+  for (const hit of abnormalVisits) {
+    const registrationId = String(hit.registrationId || "").trim();
+    const testId = String(hit.testId || "").trim();
+    if (!registrationId || !testId) continue;
+    onVisit.add(`${registrationId}|${testId}`);
+    abnormalTests.add(testId);
+  }
   const regs = registrations
     .filter((row) => !row.bill_cancelled && row.created_at)
     .slice()
@@ -284,7 +294,8 @@ export function buildUmrReturnHistory(
     if (lines.length === 0) continue;
     const visitTests: VisitTests["tests"] = [];
     for (const line of lines) {
-      const everAbnormal = abnormal.has(line.testId);
+      const everAbnormal = abnormalTests.has(line.testId);
+      const abnormalThisVisit = onVisit.has(`${row.id}|${line.testId}`);
       let item = tests.get(line.testId);
       if (!item) {
         item = {
@@ -301,7 +312,7 @@ export function buildUmrReturnHistory(
       item.testName = line.testName;
       item.lastBookedOn = row.created_at;
       item.everAbnormal = everAbnormal;
-      visitTests.push({ key: line.testId, testId: line.testId, testName: line.testName, everAbnormal });
+      visitTests.push({ key: line.testId, testId: line.testId, testName: line.testName, abnormalThisVisit });
     }
     visits.push({
       registrationId: row.id,
@@ -361,12 +372,15 @@ export async function fetchUmrRegistrations(umr: string): Promise<RegistrationHi
   return (data || []) as RegistrationHistoryRow[];
 }
 
-/** Test ids that were abnormal at least once. Values stay on the server until a test is opened. */
-export async function fetchAbnormalTestIds(umr: string): Promise<string[]> {
+/** Which visits had an abnormal result for each test. Result values stay on the server until a test is opened. */
+export async function fetchAbnormalVisits(umr: string): Promise<AbnormalVisit[]> {
   const { supabase } = await import("@/integrations/supabase/client");
-  const { data, error } = await (supabase as any).rpc("estimate_umr_abnormal_test_ids", { p_umr: umr });
+  const { data, error } = await (supabase as any).rpc("estimate_umr_abnormal_visits", { p_umr: umr });
   if (error) throw new Error(error.message);
-  return (data || []).map((row: { test_id?: string }) => String(row.test_id || "").trim()).filter(Boolean);
+  return (data || []).map((row: { registration_id?: string; test_id?: string }) => ({
+    registrationId: String(row.registration_id || "").trim(),
+    testId: String(row.test_id || "").trim(),
+  })).filter((row: AbnormalVisit) => row.registrationId && row.testId);
 }
 
 function mapAbnormalRow(row: {

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { mobileLast10 } from "@/lib/knownAddresses";
 import {
   buildUmrReturnHistory,
-  fetchAbnormalTestIds,
+  fetchAbnormalVisits,
   fetchLastAbnormal,
   fetchVisitAbnormal,
   fetchRegistrationsForMobile,
@@ -46,10 +46,7 @@ function resultText(row: LastAbnormalRow): string {
 }
 
 function nameText(row: LastAbnormalRow): string {
-  const test = row.testName;
-  const parameter = row.parameterName;
-  if (test && parameter && test.toLowerCase() !== parameter.toLowerCase()) return `${test} / ${parameter}`;
-  return parameter || test || "—";
+  return row.parameterName || row.testName || "—";
 }
 
 function ResultTable({ rows, empty }: { rows: LastAbnormalRow[]; empty: string }) {
@@ -62,7 +59,7 @@ function ResultTable({ rows, empty }: { rows: LastAbnormalRow[]; empty: string }
         <thead>
           <tr className="border-b text-muted-foreground">
             <th className="px-1 py-1 font-medium">Date</th>
-            <th className="px-1 py-1 font-medium">Test / Parameter</th>
+            <th className="px-1 py-1 font-medium">Parameter</th>
             <th className="px-1 py-1 font-medium">Result</th>
             <th className="px-1 py-1 font-medium">Reference range</th>
             <th className="px-1 py-1 font-medium">High / Low</th>
@@ -116,11 +113,11 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     queryKey: ["estimate_return_umr", selectedUmr],
     enabled: !!selectedUmr,
     queryFn: async () => {
-      const [regs, abnormalIds] = await Promise.all([
+      const [regs, abnormalVisits] = await Promise.all([
         fetchUmrRegistrations(selectedUmr),
-        fetchAbnormalTestIds(selectedUmr),
+        fetchAbnormalVisits(selectedUmr),
       ]);
-      return buildUmrReturnHistory(regs, abnormalIds);
+      return buildUmrReturnHistory(regs, abnormalVisits);
     },
   });
 
@@ -274,11 +271,10 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                 </Button>
               </div>
               {visit.tests.map((test) => (
-                <div key={test.key} className={`rounded-md border ${test.everAbnormal ? "border-warning/50 bg-warning/10" : "bg-background"}`}>
-                  <div className="flex items-center gap-2 px-2 py-1.5">
+                <div key={test.key} className={`rounded-md border ${test.abnormalThisVisit ? "border-warning/50 bg-warning/10" : "bg-background"}`}>
+                  <div className="flex items-start gap-2 px-2 py-1.5">
                     <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => toggleResults(test.key, "visit")}>
                       {test.testName}
-                      {test.everAbnormal && <span className="text-warning"> · was abnormal</span>}
                     </button>
                     {renderAdd(test.testId, test.testName)}
                   </div>
@@ -293,11 +289,11 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
               <p className="text-xs font-medium text-muted-foreground">Lifetime</p>
               {abnormal.map((test) => (
                 <div key={test.key} className="rounded-md border border-warning/50 bg-warning/10">
-                  <div className="flex items-center gap-2 px-2 py-1.5">
-                    <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => toggleResults(test.key, "life")}>
-                      {test.testName}
-                      <span className="text-warning"> · was abnormal</span>
-                      <span className="text-muted-foreground"> · {test.timesBooked}×</span>
+                  <div className="flex items-start gap-2 px-2 py-1.5">
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => toggleResults(test.key, "life")}>
+                      <span className="block text-sm">{test.testName}</span>
+                      <span className="block text-xs text-muted-foreground">{dayLabel(test.lastBookedOn)}</span>
+                      <span className="block text-xs text-muted-foreground">{test.timesBooked}×</span>
                     </button>
                     {renderAdd(test.testId, test.testName)}
                   </div>
@@ -311,10 +307,11 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
               )}
               {(showOther || abnormal.length === 0) && other.map((test) => (
                 <div key={test.key} className="rounded-md border bg-background">
-                  <div className="flex items-center gap-2 px-2 py-1.5">
-                    <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => toggleResults(test.key, "life")}>
-                      {test.testName}
-                      <span className="text-muted-foreground"> · {test.timesBooked}×</span>
+                  <div className="flex items-start gap-2 px-2 py-1.5">
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => toggleResults(test.key, "life")}>
+                      <span className="block text-sm">{test.testName}</span>
+                      <span className="block text-xs text-muted-foreground">{dayLabel(test.lastBookedOn)}</span>
+                      <span className="block text-xs text-muted-foreground">{test.timesBooked}×</span>
                     </button>
                     {renderAdd(test.testId, test.testName)}
                   </div>

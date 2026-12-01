@@ -40,14 +40,17 @@ describe("estimate return history", () => {
           tests: [{ test_id: "sgpt", test_name: "SGPT" }],
         }),
       ],
-      ["sgpt"],
+      [{ registrationId: "a", testId: "sgpt" }],
     );
 
     expect(history.tests).toHaveLength(1);
     expect(history.tests[0].everAbnormal).toBe(true);
     expect(history.tests[0].timesBooked).toBe(3);
     expect(history.visits).toHaveLength(3);
+    expect(history.visits[0].tests[0].abnormalThisVisit).toBe(true);
     expect(history.visits[1].tests.map((test) => test.testName)).toEqual(["SGPT"]);
+    expect(history.visits[1].tests[0].abnormalThisVisit).toBe(false);
+    expect(history.visits[2].tests[0].abnormalThisVisit).toBe(false);
   });
 
   it("keeps only the abnormal parameters from the latest abnormal visit", () => {
