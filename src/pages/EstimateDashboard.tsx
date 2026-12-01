@@ -16,6 +16,7 @@ import { Download, Trash2, MapPin, Pencil, AlertTriangle, Eye, Search, X } from 
 import { exportToExcel } from "@/lib/excel";
 import { useMessageTemplates } from "@/hooks/useMessageTemplates";
 import { usePhlebotomistAvailability } from "@/hooks/usePhlebotomistAvailability";
+import { useParamConflictHighlight } from "@/hooks/useParamConflictHighlight";
 import { buildEstimateMessage, buildVisitMessage, shareOnWhatsApp } from "@/lib/whatsapp";
 import { logMessageSend } from "@/lib/messageLog";
 import MessagePreviewDialog from "@/components/MessagePreviewDialog";
@@ -104,6 +105,7 @@ const EstimateDashboard = () => {
   const [visitForm, setVisitForm] = useState(emptyVisitForm);
   const [bookTests, setBookTests] = useState<BookTest[]>([]);
   const [bookTestSearch, setBookTestSearch] = useState("");
+  const [bookHighlight, setBookHighlight] = useState(0);
   const bookingId = bookingEstimate?.id || "";
   const [exportDialog, setExportDialog] = useState(false);
   const [editEstimate, setEditEstimate] = useState<any>(null);
@@ -175,6 +177,7 @@ const EstimateDashboard = () => {
     }
     setBookTests((bookingEstimate.estimate_tests || []).map(toBookTest).filter((test: BookTest | null): test is BookTest => !!test));
     setBookTestSearch("");
+    setBookHighlight(0);
   }, [bookingId]);
 
   const addBookTest = (testId: string) => {
@@ -198,6 +201,8 @@ const EstimateDashboard = () => {
     !bookTests.some((item) => item.test_id === test.id) &&
     String(test.test_name || "").toLowerCase().includes(bookTestSearch.toLowerCase())
   ).slice(0, 20);
+  const bookHighlightIndex = Math.min(bookHighlight, Math.max(bookMatches.length - 1, 0));
+  const bookParamConflicts = useParamConflictHighlight(bookingEstimate ? bookTests : [], "book-hv-param-conflicts");
 
   const deleteMutation = useMutation({
     mutationFn: async (ids: string[]) => { const { error } = await supabase.from("estimates").delete().in("id", ids); if (error) throw error; },
@@ -530,35 +535,59 @@ const EstimateDashboard = () => {
               />
             </div>
             <div>
-              <Label>Tests *</Label>
-              <div className="mt-1 space-y-1">
-                {bookTests.map((test) => (
-                  <div key={test.test_id} className="flex items-center gap-2 rounded-md border bg-background px-2 py-1">
-                    <span className="min-w-0 flex-1 break-words text-sm">{test.test_name}</span>
-                    <span className="shrink-0 text-sm text-muted-foreground">₹{test.price}</span>
-                    <Button type="button" size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => setBookTests((prev) => prev.filter((item) => item.test_id !== test.test_id))}>
-                      <X className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
+              <Label>Select Tests *</Label>
+              {bookTests.length > 0 && (
+                <div className="mt-1 space-y-1">
+                  {bookParamConflicts.size > 0 && (
+                    <p className="flex items-center gap-1 text-xs text-destructive">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      Red tests share parameters with a larger test — prefer removing them (saving without removal is allowed).
+                    </p>
+                  )}
+                  {bookTests.map((test) => {
+                    const conflicted = bookParamConflicts.has(test.test_id);
+                    return (
+                      <div key={test.test_id} className={`flex items-center gap-2 rounded-md border px-2 py-1 ${conflicted ? "border-destructive bg-destructive/10" : "bg-background"}`}>
+                        <span className={`min-w-0 flex-1 break-words text-sm ${conflicted ? "font-medium text-destructive" : ""}`}>{test.test_name}</span>
+                        <span className={`shrink-0 text-sm ${conflicted ? "text-destructive/80" : "text-muted-foreground"}`}>₹{test.price}</span>
+                        {conflicted && <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-destructive">Duplicate params</span>}
+                        <Button type="button" size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => setBookTests((prev) => prev.filter((item) => item.test_id !== test.test_id))}>
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
               <div className="relative mt-2">
                 <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                 <Input
                   value={bookTestSearch}
-                  onChange={(e) => setBookTestSearch(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
-                  placeholder="Search tests to add"
+                  onChange={(e) => { setBookTestSearch(e.target.value); setBookHighlight(0); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.preventDefault();
+                    if (bookMatches.length === 0) return;
+                    if (e.key === "ArrowDown") { e.preventDefault(); setBookHighlight((prev) => Math.min(prev + 1, bookMatches.length - 1)); }
+                    else if (e.key === "ArrowUp") { e.preventDefault(); setBookHighlight((prev) => Math.max(prev - 1, 0)); }
+                    else if (e.key === "Enter") { addBookTest(bookMatches[bookHighlightIndex].id); setBookHighlight(0); }
+                  }}
+                  placeholder="Search tests... (↑↓ to navigate, Enter to select)"
                   className="pl-8"
                 />
               </div>
               {bookTestSearch && (
-                <div className="mt-1 max-h-40 overflow-y-auto rounded-md border bg-background">
+                <div className="mt-1 max-h-48 overflow-y-auto rounded-md border bg-background">
                   {bookMatches.length === 0 ? (
                     <p className="px-3 py-2 text-xs text-muted-foreground">No matching tests</p>
-                  ) : bookMatches.map((test) => (
-                    <button key={test.id} type="button" className="block w-full px-3 py-2 text-left text-sm hover:bg-accent" onClick={() => addBookTest(test.id)}>
-                      {test.test_name} — ₹{test.price}
+                  ) : bookMatches.map((test, i) => (
+                    <button
+                      key={test.id}
+                      type="button"
+                      className={`block w-full px-3 py-2 text-left text-sm transition-colors ${i === bookHighlightIndex ? "bg-accent" : "hover:bg-accent"}`}
+                      onMouseEnter={() => setBookHighlight(i)}
+                      onClick={() => { addBookTest(test.id); setBookHighlight(0); }}
+                    >
+                      {test.test_name} — ₹{test.price}{test.item_type === "package" ? " 📦" : test.item_type === "combo" ? " 🧩" : test.item_type === "profile" ? " 📋" : ""}
                     </button>
                   ))}
                 </div>

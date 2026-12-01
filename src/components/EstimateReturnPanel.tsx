@@ -11,9 +11,9 @@ import {
   fetchLastAbnormal,
   fetchPackageContents,
   fetchVisitAbnormal,
-  fetchRegistrationsForMobile,
   fetchUmrRegistrations,
-  summarizeMobileRegistrations,
+  isNamedOnlyPatient,
+  loadMobileReturnSummary,
   type LastAbnormalRow,
   type LifetimeTest,
   type PackageMember,
@@ -146,9 +146,9 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
   }, [mobile10]);
 
   const mobileQuery = useQuery({
-    queryKey: ["estimate_return_mobile", readyMobile],
+    queryKey: ["estimate_return_mobile", "with-register", readyMobile],
     enabled: readyMobile.length === 10,
-    queryFn: async () => summarizeMobileRegistrations(await fetchRegistrationsForMobile(readyMobile)),
+    queryFn: () => loadMobileReturnSummary(readyMobile),
   });
 
   useEffect(() => {
@@ -176,7 +176,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
   const historyQuery = useQuery({
     queryKey: ["estimate_return_umr", activeUmr],
-    enabled: !!activeUmr,
+    enabled: !!activeUmr && !isNamedOnlyPatient(activeUmr),
     queryFn: async () => {
       const [regs, abnormalVisits] = await Promise.all([
         fetchUmrRegistrations(activeUmr),
@@ -350,8 +350,17 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                 onUseName(patient.displayName);
               }}
             >
-              <span className="block text-sm font-medium">{patient.umr}</span>
-              <span className="block text-xs text-muted-foreground">{patient.displayName}</span>
+              {isNamedOnlyPatient(patient.umr) ? (
+                <>
+                  <span className="block text-sm font-medium">{patient.displayName}</span>
+                  <span className="block text-xs text-muted-foreground">From an earlier estimate</span>
+                </>
+              ) : (
+                <>
+                  <span className="block text-sm font-medium">{patient.umr}</span>
+                  <span className="block text-xs text-muted-foreground">{patient.displayName}</span>
+                </>
+              )}
             </button>
           ))}
         </div>
@@ -363,7 +372,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="truncate text-sm font-medium">{selected.displayName}</p>
-              <p className="text-xs text-muted-foreground">{selected.umr}</p>
+              {!isNamedOnlyPatient(selected.umr) && <p className="text-xs text-muted-foreground">{selected.umr}</p>}
               <p className="text-xs text-muted-foreground">First {dayLabel(selectedFirst)} · Last {dayLabel(selectedLast)}</p>
             </div>
             {!followUmr && (
@@ -376,6 +385,12 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
           {historyQuery.isLoading && <p className="text-xs text-muted-foreground">Loading tests…</p>}
           {historyQuery.isError && <p className="text-xs text-destructive">Could not load this patient's tests.</p>}
+          {isNamedOnlyPatient(activeUmr) && (
+            <p className="text-xs text-muted-foreground">No UMR on file, so earlier tests cannot be listed.</p>
+          )}
+          {history && visits.length === 0 && history.tests.length === 0 && (
+            <p className="text-xs text-muted-foreground">No tests booked for this patient yet.</p>
+          )}
 
           {visits.length > 0 && (
             <div className="space-y-1">

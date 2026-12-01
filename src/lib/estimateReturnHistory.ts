@@ -179,6 +179,37 @@ export function summarizeMobileRegistrations(rows: RegistrationHistoryRow[]): Mo
   };
 }
 
+function personNameKey(displayName: string): string {
+  return displayName.replace(/^(mr|mrs|ms|miss|dr|master|baby of)\.?\s+/i, "").trim().toUpperCase();
+}
+
+/** A leading "~" marks a name from an estimate that has no UMR, so it is not looked up as a visit. */
+export function isNamedOnlyPatient(umr: string): boolean {
+  return umr.startsWith("~");
+}
+
+/** Add register and estimate patients that have no bill on this number yet. Same UMR or same name is not repeated. */
+export function mergeMasterPatients(summary: MobileReturnSummary, extra: ReturnPatient[]): MobileReturnSummary {
+  const knownUmr = new Set(summary.patients.map((patient) => patient.umr));
+  const knownNames = new Set(summary.patients.map((patient) => personNameKey(patient.displayName)).filter(Boolean));
+  const added: ReturnPatient[] = [];
+  for (const patient of extra) {
+    const nameKey = personNameKey(patient.displayName);
+    if (!patient.umr || isNamedOnlyPatient(patient.umr)) {
+      if (!nameKey || nameKey === "—" || knownNames.has(nameKey)) continue;
+      knownNames.add(nameKey);
+      added.push({ ...patient, umr: `~${nameKey}` });
+      continue;
+    }
+    if (knownUmr.has(patient.umr)) continue;
+    knownUmr.add(patient.umr);
+    if (nameKey) knownNames.add(nameKey);
+    added.push(patient);
+  }
+  if (added.length === 0) return summary;
+  return { ...summary, patients: [...summary.patients, ...added] };
+}
+
 type SnapshotLine = {
   registrationId: string;
   registeredOn: string;
@@ -525,10 +556,80 @@ export async function fetchRegistrationsForMobile(mobile10: string): Promise<Reg
   const rows = [...(oldest.data || []), ...(data || [])] as RegistrationHistoryRow[];
   const seen = new Set<string>();
   return rows.filter((row) => {
-    if (seen.has(row.id) || last10(row.mobile_number) !== mobile10) return false;
+    const digits = String(row.mobile_number || "").replace(/\D/g, "");
+    if (seen.has(row.id) || (last10(row.mobile_number) !== mobile10 && !digits.includes(mobile10))) return false;
     seen.add(row.id);
     return true;
   });
+}
+
+function matchesMobile(raw: string | null | undefined, mobile10: string): boolean {
+  const digits = String(raw || "").replace(/\D/g, "");
+  return last10(raw) === mobile10 || digits.includes(mobile10);
+}
+
+export async function fetchMasterPatientsForMobile(mobile10: string): Promise<ReturnPatient[]> {
+  try {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data, error } = await supabase
+      .from("patient_master")
+      .select("umr_id, patient_name, title, gender, mobile_number")
+      .ilike("mobile_number", `%${mobile10}%`)
+      .limit(30);
+    if (error || !data) return [];
+    const seen = new Set<string>();
+    const patients: ReturnPatient[] = [];
+    for (const row of data) {
+      if (!matchesMobile(row.mobile_number, mobile10)) continue;
+      const umr = umrKey(row.umr_id);
+      if (!umr || seen.has(umr)) continue;
+      seen.add(umr);
+      patients.push({
+        umr,
+        displayName: formatPatientDisplayName(row.title, row.patient_name, row.gender),
+        firstVisit: "",
+        lastVisit: "",
+      });
+    }
+    return patients;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchEstimatePatientsForMobile(mobile10: string): Promise<ReturnPatient[]> {
+  try {
+    const { supabase } = await import("@/integrations/supabase/client");
+    const { data, error } = await supabase
+      .from("estimates")
+      .select("umr_number, patient_name, title, gender, whatsapp_number")
+      .ilike("whatsapp_number", `%${mobile10}%`)
+      .limit(30);
+    if (error || !data) return [];
+    const seen = new Set<string>();
+    const patients: ReturnPatient[] = [];
+    for (const row of data) {
+      if (!matchesMobile(row.whatsapp_number, mobile10)) continue;
+      const umr = umrKey(row.umr_number);
+      const displayName = formatPatientDisplayName(row.title, row.patient_name, row.gender);
+      const key = umr || personNameKey(displayName);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      patients.push({ umr, displayName, firstVisit: "", lastVisit: "" });
+    }
+    return patients;
+  } catch {
+    return [];
+  }
+}
+
+export async function loadMobileReturnSummary(mobile10: string): Promise<MobileReturnSummary> {
+  const [rows, masters, estimates] = await Promise.all([
+    fetchRegistrationsForMobile(mobile10),
+    fetchMasterPatientsForMobile(mobile10),
+    fetchEstimatePatientsForMobile(mobile10),
+  ]);
+  return mergeMasterPatients(summarizeMobileRegistrations(rows), [...masters, ...estimates]);
 }
 
 export async function fetchUmrRegistrations(umr: string): Promise<RegistrationHistoryRow[]> {

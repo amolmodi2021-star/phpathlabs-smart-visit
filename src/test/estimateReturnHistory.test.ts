@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { attachPackageContents, buildUmrReturnHistory, pickLastAbnormal, pickVisitAbnormal, summarizeMobileRegistrations, type RegistrationHistoryRow } from "@/lib/estimateReturnHistory";
+import { attachPackageContents, buildUmrReturnHistory, mergeMasterPatients, pickLastAbnormal, pickVisitAbnormal, summarizeMobileRegistrations, type RegistrationHistoryRow } from "@/lib/estimateReturnHistory";
 
 function reg(partial: Partial<RegistrationHistoryRow> & Pick<RegistrationHistoryRow, "id" | "created_at">): RegistrationHistoryRow {
   return { bill_cancelled: false, ...partial };
@@ -28,6 +28,20 @@ describe("estimate return history", () => {
     });
     expect(summary.firstVisit).toBe("2024-01-12T08:00:00.000Z");
     expect(summary.lastVisit).toBe("2026-11-20T08:00:00.000Z");
+  });
+
+  it("adds a register-only patient and does not repeat the same UMR or name", () => {
+    const summary = summarizeMobileRegistrations([
+      reg({ id: "1", created_at: "2026-01-01T08:00:00.000Z", umr_number: "UMR1", title: "Mr.", patient_name: "RAJ" }),
+    ]);
+    const merged = mergeMasterPatients(summary, [
+      { umr: "UMR1", displayName: "Mr. RAJ", firstVisit: "", lastVisit: "" },
+      { umr: "UMR9", displayName: "Mrs. PRITANSHI", firstVisit: "", lastVisit: "" },
+      { umr: "", displayName: "PRITANSHI", firstVisit: "", lastVisit: "" },
+      { umr: "", displayName: "ANKIT", firstVisit: "", lastVisit: "" },
+    ]);
+    expect(merged.patients.map((patient) => patient.umr)).toEqual(["UMR1", "UMR9", "~ANKIT"]);
+    expect(merged.patients[1].displayName).toBe("Mrs. PRITANSHI");
   });
 
   it("marks a booked test abnormal from the id list and skips cancelled lines", () => {
