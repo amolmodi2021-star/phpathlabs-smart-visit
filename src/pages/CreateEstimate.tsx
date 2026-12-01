@@ -284,21 +284,23 @@ const CreateEstimate = () => {
                 return (
                   <div
                     key={t.test_id}
-                    className={`flex items-center gap-2 rounded-lg border px-3 py-1.5 ${
+                    className={`rounded-lg border px-3 py-1.5 ${
                       conflicted ? "border-destructive bg-destructive/10" : ""
                     }`}
                   >
-                    <span className={`text-sm font-medium whitespace-nowrap ${conflicted ? "text-destructive" : ""}`}>
-                      {t.test_name}
-                    </span>
-                    <span className={`text-sm ${conflicted ? "text-destructive/80" : "text-muted-foreground"}`}>₹{t.price}</span>
-                    {conflicted && (
-                      <span className="text-[10px] font-semibold uppercase tracking-wide text-destructive">
-                        Duplicate params
+                    <div className="flex items-start justify-between gap-2">
+                      <span className={`min-w-0 flex-1 break-words text-sm font-medium leading-snug ${conflicted ? "text-destructive" : ""}`}>
+                        {t.test_name}
                       </span>
-                    )}
-                    {t.fasting_required && <span className="text-xs text-destructive">Fasting</span>}
-                    <div className="ml-auto flex items-center gap-1.5">
+                      <span className={`shrink-0 text-sm ${conflicted ? "text-destructive/80" : "text-muted-foreground"}`}>₹{t.price}</span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                      {conflicted && (
+                        <span className="text-[10px] font-semibold uppercase tracking-wide text-destructive">
+                          Duplicate params
+                        </span>
+                      )}
+                      {t.fasting_required && <span className="text-xs text-destructive">Fasting</span>}
                       {t.discount_applicable && (
                         <>
                           <Select value={t.individual_discount_type || ""} onValueChange={(v) => updateTestDiscount(t.test_id, "individual_discount_type", v || null)}>
@@ -310,8 +312,10 @@ const CreateEstimate = () => {
                           )}
                         </>
                       )}
-                      <SelectedTestContentsButton item={t} />
-                      <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => removeTest(t.test_id)}><X className="h-3.5 w-3.5" /></Button>
+                      <div className="ml-auto flex items-center gap-1">
+                        <SelectedTestContentsButton item={t} />
+                        <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => removeTest(t.test_id)}><X className="h-3.5 w-3.5" /></Button>
+                      </div>
                     </div>
                   </div>
                 );
