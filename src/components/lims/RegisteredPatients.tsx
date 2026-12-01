@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Search, Pencil, Download, Eye, ChevronDown, ChevronUp, CalendarIcon, X, Loader2 } from "lucide-react";
+import { Search, Pencil, Download, Eye, CalendarIcon, X, Loader2 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { exportToExcel } from "@/lib/excel";
@@ -37,7 +37,6 @@ const RegisteredPatients = () => {
   const [viewBillReg, setViewBillReg] = useState<any>(null);
   const [loadingActionId, setLoadingActionId] = useState<string | null>(null);
   const [showExportPwd, setShowExportPwd] = useState(false);
-  const [expandedRow, setExpandedRow] = useState<string | null>(null);
   const [fromDate, setFromDate] = useState<Date | undefined>(() => new Date());
   const [toDate, setToDate] = useState<Date | undefined>(() => new Date());
 
@@ -355,7 +354,6 @@ const RegisteredPatients = () => {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead className="w-8"></TableHead>
               <TableHead>Invoice #</TableHead>
               <TableHead>Registered Date &amp; Time</TableHead>
               <TableHead>Patient</TableHead>
@@ -377,22 +375,15 @@ const RegisteredPatients = () => {
           </TableHeader>
           <TableBody>
             {isLoading ? (
-              <TableRow><TableCell colSpan={colCount + 1} className="text-center py-8 text-muted-foreground">Loading...</TableCell></TableRow>
+              <TableRow><TableCell colSpan={colCount} className="text-center py-8 text-muted-foreground">Loading...</TableCell></TableRow>
             ) : registrations.length === 0 ? (
-              <TableRow><TableCell colSpan={colCount + 1} className="text-center py-8 text-muted-foreground">No registrations found</TableCell></TableRow>
+              <TableRow><TableCell colSpan={colCount} className="text-center py-8 text-muted-foreground">No registrations found</TableCell></TableRow>
             ) : registrations.map((r: any) => {
-              const isExpanded = expandedRow === r.id;
-
               return (
-                <>
                   <TableRow
                     key={r.id}
-                    className={`cursor-pointer ${r.bill_cancelled ? "opacity-60" : ""} ${r.is_stat && !r.bill_cancelled && r.status !== "dispatched" ? "bg-destructive/5" : ""}`}
-                    onClick={() => setExpandedRow(isExpanded ? null : r.id)}
+                    className={`${r.bill_cancelled ? "opacity-60" : ""} ${r.is_stat && !r.bill_cancelled && r.status !== "dispatched" ? "bg-destructive/5" : ""}`}
                   >
-                    <TableCell className="px-2">
-                      {isExpanded ? <ChevronUp className="h-4 w-4 text-muted-foreground" /> : <ChevronDown className="h-4 w-4 text-muted-foreground" />}
-                    </TableCell>
                     <TableCell className="font-mono text-xs">{r.invoice_number}</TableCell>
                     <TableCell className="text-xs">{r.created_at ? format(new Date(r.created_at), "dd-MM-yyyy hh:mm a") : "—"}</TableCell>
                     <TableCell>
@@ -408,6 +399,9 @@ const RegisteredPatients = () => {
                     <TableCell className="text-xs">
                       <div className="flex flex-col gap-0.5">
                         <span>{visitTypeLabel(r.visit_type)}</span>
+                        {r.visit_type === "home_visit" && r.completing_phlebo_name && (
+                          <span className="text-[11px] text-muted-foreground">{r.completing_phlebo_name}</span>
+                        )}
                         {(r.hv_charge_only || (r.visit_type === "home_visit" && Array.isArray(r.tests) && r.tests.length === 0 && Number(r.home_visit_charges || 0) > 0)) && (
                           <Badge variant="outline" className="text-[10px] w-fit border-sky-500 text-sky-700">HV Charge Only</Badge>
                         )}
@@ -433,7 +427,7 @@ const RegisteredPatients = () => {
                     <TableCell className={`text-right text-xs tabular-nums ${r.due_amount > 0 ? "text-destructive font-medium" : ""}`}>₹{Number(r.due_amount || 0).toFixed(2)}</TableCell>
                     <TableCell><Badge variant={statusColor(r.status)}>{r.bill_cancelled ? "cancelled" : statusLabel(r.status)}</Badge></TableCell>
                     <TableCell>
-                      <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                      <div className="flex items-center gap-1">
                         <Button
                           variant="ghost"
                           size="icon"
@@ -457,29 +451,6 @@ const RegisteredPatients = () => {
                       </div>
                     </TableCell>
                   </TableRow>
-                  {isExpanded && (
-                    <TableRow key={`${r.id}-details`} className="bg-muted/30 hover:bg-muted/30">
-                      <TableCell colSpan={colCount + 1} className="py-3 px-6">
-                        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-                          <div><span className="font-medium text-muted-foreground">Invoice:</span> {r.invoice_number}</div>
-                          <div><span className="font-medium text-muted-foreground">UMR:</span> {r.umr_number || "—"}</div>
-                          <div><span className="font-medium text-muted-foreground">Visit:</span> {visitTypeLabel(r.visit_type)}</div>
-                          <div><span className="font-medium text-muted-foreground">Source:</span> {getSourceLabel(r)}</div>
-                          <div><span className="font-medium text-muted-foreground">Gross:</span> ₹{Number(r.gross_amount || 0).toFixed(2)}</div>
-                          <div><span className="font-medium text-muted-foreground">Paid:</span> ₹{Number(r.paid_amount || 0).toFixed(2)}</div>
-                          <div><span className="font-medium text-muted-foreground">Due:</span> ₹{Number(r.due_amount || 0).toFixed(2)}</div>
-                          <div><span className="font-medium text-muted-foreground">Status:</span> {r.bill_cancelled ? "cancelled" : statusLabel(r.status)}</div>
-                          {r.completing_phlebo_name ? (
-                            <div><span className="font-medium text-muted-foreground">Completed by (Phlebo):</span> {r.completing_phlebo_name}</div>
-                          ) : null}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-2">
-                          Test list and bill details load only when you open View Bill or Edit.
-                        </p>
-                      </TableCell>
-                    </TableRow>
-                  )}
-                </>
               );
             })}
           </TableBody>
