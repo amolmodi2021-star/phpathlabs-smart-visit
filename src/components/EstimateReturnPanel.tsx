@@ -175,7 +175,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
         type="button"
         size="sm"
         variant={added ? "secondary" : "outline"}
-        className="h-7 shrink-0 px-2 text-xs"
+        className="h-7 w-[4.25rem] shrink-0 px-2 text-xs"
         disabled={!match || added}
         onClick={() => addCatalogTest(testId, testName)}
       >
@@ -192,6 +192,20 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     if (resultQuery.isError) return <p className="px-2 pb-2 text-xs text-destructive">Could not load this result.</p>;
     return <ResultTable rows={resultQuery.data || []} empty={where === "visit" ? "No abnormal result on this visit" : "No abnormal result"} />;
   };
+
+  const renderLifetimeRow = (test: { key: string; testId: string; testName: string; lastBookedOn: string; timesBooked: number; everAbnormal: boolean }) => (
+    <div key={test.key} className={test.everAbnormal ? "bg-warning/10" : undefined}>
+      <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.25rem_4.25rem] items-center gap-x-2 px-2 py-1.5">
+        <button type="button" className="truncate text-left text-sm" title={test.testName} onClick={() => toggleResults(test.key, "life")}>
+          {test.testName}
+        </button>
+        <span className="text-xs text-muted-foreground">{dayLabel(test.lastBookedOn)}</span>
+        <span className="text-right text-xs tabular-nums text-muted-foreground">{test.timesBooked}×</span>
+        {renderAdd(test.testId, test.testName)}
+      </div>
+      {renderHistory(test.key, "life")}
+    </div>
+  );
 
   return (
     <div className="rounded-md border bg-muted/40 p-2 space-y-2">
@@ -287,37 +301,21 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           {history && history.tests.length > 0 && (
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Lifetime</p>
-              {abnormal.map((test) => (
-                <div key={test.key} className="rounded-md border border-warning/50 bg-warning/10">
-                  <div className="flex items-start gap-2 px-2 py-1.5">
-                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => toggleResults(test.key, "life")}>
-                      <span className="block text-sm">{test.testName}</span>
-                      <span className="block text-xs text-muted-foreground">{dayLabel(test.lastBookedOn)}</span>
-                      <span className="block text-xs text-muted-foreground">{test.timesBooked}×</span>
-                    </button>
-                    {renderAdd(test.testId, test.testName)}
-                  </div>
-                  {renderHistory(test.key, "life")}
+              <div className="divide-y overflow-hidden rounded-md border bg-background">
+                <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.25rem_4.25rem] items-center gap-x-2 px-2 py-1 text-[11px] text-muted-foreground">
+                  <span>Test</span>
+                  <span>Last</span>
+                  <span className="text-right">Times</span>
+                  <span />
                 </div>
-              ))}
-              {other.length > 0 && abnormal.length > 0 && (
-                <button type="button" className="text-xs text-primary" onClick={() => setShowOther((open) => !open)}>
-                  {showOther ? "Hide" : "Other tests"} ({other.length})
-                </button>
-              )}
-              {(showOther || abnormal.length === 0) && other.map((test) => (
-                <div key={test.key} className="rounded-md border bg-background">
-                  <div className="flex items-start gap-2 px-2 py-1.5">
-                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => toggleResults(test.key, "life")}>
-                      <span className="block text-sm">{test.testName}</span>
-                      <span className="block text-xs text-muted-foreground">{dayLabel(test.lastBookedOn)}</span>
-                      <span className="block text-xs text-muted-foreground">{test.timesBooked}×</span>
-                    </button>
-                    {renderAdd(test.testId, test.testName)}
-                  </div>
-                  {renderHistory(test.key, "life")}
-                </div>
-              ))}
+                {abnormal.map(renderLifetimeRow)}
+                {other.length > 0 && abnormal.length > 0 && (
+                  <button type="button" className="block w-full px-2 py-1.5 text-left text-xs text-primary" onClick={() => setShowOther((open) => !open)}>
+                    {showOther ? "Hide" : "Other tests"} ({other.length})
+                  </button>
+                )}
+                {(showOther || abnormal.length === 0) && other.map(renderLifetimeRow)}
+              </div>
             </div>
           )}
           {history && history.tests.length === 0 && !historyQuery.isLoading && (
