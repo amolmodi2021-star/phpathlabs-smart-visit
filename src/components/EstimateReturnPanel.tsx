@@ -206,9 +206,23 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           const abnormal = where === "visit" ? member.abnormalThisVisit : member.everAbnormal;
           return (
             <div key={member.testId} className={abnormal ? "bg-warning/10" : undefined}>
-              <button type="button" className="block w-full truncate py-0.5 pl-5 pr-2 text-left text-sm" onClick={() => toggleResults(member.testId, where)}>
-                {member.testName}
-              </button>
+              {where === "life" ? (
+                <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.25rem_4.25rem] items-center gap-x-2 px-2 py-0.5">
+                  <button type="button" className="truncate pl-3 text-left text-sm" onClick={() => toggleResults(member.testId, where)}>
+                    {member.testName}
+                  </button>
+                  <span />
+                  <span />
+                  {renderAdd(member.testId, member.testName)}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 px-2 py-0.5">
+                  <button type="button" className="min-w-0 flex-1 truncate pl-3 text-left text-sm" onClick={() => toggleResults(member.testId, where)}>
+                    {member.testName}
+                  </button>
+                  {renderAdd(member.testId, member.testName)}
+                </div>
+              )}
               {renderHistory(member.testId, where)}
             </div>
           );

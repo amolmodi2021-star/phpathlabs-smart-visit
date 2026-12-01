@@ -53,6 +53,31 @@ describe("estimate return history", () => {
     expect(history.visits[2].tests[0].abnormalThisVisit).toBe(false);
   });
 
+  it("omits a cancelled bill and a cancelled test", () => {
+    const history = buildUmrReturnHistory(
+      [
+        reg({
+          id: "cancelled-bill",
+          created_at: "2026-02-01T04:30:00.000Z",
+          bill_cancelled: true,
+          tests: [{ test_id: "sgpt", test_name: "SGPT" }],
+        }),
+        reg({
+          id: "partial",
+          created_at: "2026-03-01T04:30:00.000Z",
+          tests: [{ test_id: "cbc", test_name: "CBC" }, { test_id: "sgpt", test_name: "SGPT" }],
+          cancelled_tests: [{ test_id: "sgpt", test_name: "SGPT" }],
+        }),
+      ],
+      [{ registrationId: "cancelled-bill", testId: "sgpt" }, { registrationId: "partial", testId: "sgpt" }],
+    );
+
+    expect(history.tests.map((test) => test.testName)).toEqual(["CBC"]);
+    expect(history.visits).toHaveLength(1);
+    expect(history.visits[0].tests.map((test) => test.testName)).toEqual(["CBC"]);
+    expect(history.tests[0].everAbnormal).toBe(false);
+  });
+
   it("lists a package's tests under the package name and highlights only the abnormal ones", () => {
     const history = attachPackageContents(
       buildUmrReturnHistory(
