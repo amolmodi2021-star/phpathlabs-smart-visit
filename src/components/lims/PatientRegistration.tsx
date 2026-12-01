@@ -22,6 +22,7 @@ import SelectedTestContentsButton from "@/components/lims/SelectedTestContentsBu
 import InvoicePreview from "./InvoicePreview";
 import PatientSelectDialog, { type PatientPick } from "./PatientSelectDialog";
 import DoctorAutocomplete, { ensureDoctor } from "./DoctorAutocomplete";
+import { EstimateReturnHistory } from "@/components/EstimateReturnPanel";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { isoToDmy, maskDmyDob, normalizeGender, normalizeTitle, genderFromTitle, PATIENT_TITLES, toDateInputValue } from "@/lib/normalizePatientFields";
 import {
@@ -1200,6 +1201,20 @@ const PatientRegistration = ({
             </div>
             )}
           </div>
+
+          {visitType !== "pickup_point" && !pickupPointId && (
+            <EstimateReturnHistory
+              mobile={mobileNumber}
+              catalog={tests}
+              selectedIds={selectedTests.map((test) => test.test_id)}
+              onAddTest={addTest}
+              umr={umrNumber}
+              onUseName={(name) => {
+                if (patientLocked) return;
+                if (!patientName.trim() && name && name !== "—") setPatientName(name.toUpperCase());
+              }}
+            />
+          )}
 
           {willCreateNewUmr && (existingOnMobileCount ?? 0) > 0 && (
             <div

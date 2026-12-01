@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { differenceInMonths, format } from "date-fns";
 import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
@@ -27,6 +27,7 @@ interface EstimateReturnPanelProps {
   selectedIds: string[];
   onAddTest: (testId: string) => void;
   onUseName: (name: string) => void;
+  umr?: string;
 }
 
 function dayLabel(iso: string | null | undefined): string {
@@ -126,7 +127,7 @@ function ResultTable({ rows, empty }: { rows: LastAbnormalRow[]; empty: string }
   );
 }
 
-export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAddTest, onUseName }: EstimateReturnPanelProps) {
+export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAddTest, onUseName, umr }: EstimateReturnPanelProps) {
   const mobile10 = mobileLast10(mobile);
   const [readyMobile, setReadyMobile] = useState(mobile10);
   const [listOpen, setListOpen] = useState(false);
@@ -135,6 +136,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
   const [openTest, setOpenTest] = useState<{ key: string; where: "visit" | "life" } | null>(null);
   const [showOther, setShowOther] = useState(false);
   const [visitsOpen, setVisitsOpen] = useState(false);
+  const appliedUmr = useRef("");
 
   useEffect(() => {
     const timer = setTimeout(() => setReadyMobile(mobile10), 350);
@@ -154,11 +156,26 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     setOpenTest(null);
     setShowOther(false);
     setVisitsOpen(false);
+    appliedUmr.current = "";
   }, [readyMobile]);
 
   useEffect(() => {
     if (!selectedUmr && (mobileQuery.data?.patients.length || 0) > 0) setListOpen(true);
   }, [mobileQuery.data, selectedUmr]);
+
+  useEffect(() => {
+    const wanted = (umr || "").trim();
+    if (!wanted || wanted === appliedUmr.current || !mobileQuery.data) return;
+    const match = mobileQuery.data.patients.find((patient) => patient.umr === wanted);
+    if (!match) return;
+    appliedUmr.current = wanted;
+    setSelectedUmr(wanted);
+    setListOpen(false);
+    setVisitIndex(Number.MAX_SAFE_INTEGER);
+    setOpenTest(null);
+    setShowOther(false);
+    setVisitsOpen(false);
+  }, [umr, mobileQuery.data]);
 
   const historyQuery = useQuery({
     queryKey: ["estimate_return_umr", selectedUmr],
@@ -431,5 +448,31 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
         </div>
       )}
     </div>
+  );
+}
+
+class ReturnHistoryBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error("Past-test list failed", error);
+  }
+
+  render() {
+    if (this.state.failed) return null;
+    return this.props.children;
+  }
+}
+
+export function EstimateReturnHistory({ enabled = true, ...props }: EstimateReturnPanelProps & { enabled?: boolean }) {
+  if (!enabled) return null;
+  return (
+    <ReturnHistoryBoundary>
+      <EstimateReturnPanel {...props} />
+    </ReturnHistoryBoundary>
   );
 }

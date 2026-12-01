@@ -16,7 +16,7 @@ import { getAllSelectableTests } from "@/lib/allSelectableTests";
 import { useParamConflictHighlight } from "@/hooks/useParamConflictHighlight";
 import SelectedTestContentsButton from "@/components/lims/SelectedTestContentsButton";
 import PrescriptionScanDialog from "@/components/PrescriptionScanDialog";
-import EstimateReturnPanel from "@/components/EstimateReturnPanel";
+import { EstimateReturnHistory } from "@/components/EstimateReturnPanel";
 
 interface SelectedTest {
   test_id: string;
@@ -221,7 +221,7 @@ const CreateEstimate = () => {
             <Label>WhatsApp Number *</Label>
             <Input type="tel" value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="Paste number (any format)" />
             {whatsappNumber && <p className="text-xs text-muted-foreground mt-1">Formatted: {formatWhatsApp(whatsappNumber) || "Need 10+ digits"}</p>}
-            <EstimateReturnPanel
+            <EstimateReturnHistory
               mobile={whatsappNumber}
               catalog={tests}
               selectedIds={selectedTests.map((test) => test.test_id)}

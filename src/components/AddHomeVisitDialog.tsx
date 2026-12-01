@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { assertNoDuplicatePendingHomeVisit } from "@/lib/homeVisitDuplicates";
 import KnownAddressField from "@/components/KnownAddressField";
+import { EstimateReturnHistory } from "@/components/EstimateReturnPanel";
 import { mobileLast10 } from "@/lib/knownAddresses";
 
 interface SelectedTest {
@@ -292,6 +293,13 @@ const AddHomeVisitDialog = ({ open, onClose }: AddHomeVisitDialogProps) => {
             <Label>WhatsApp Number *</Label>
             <Input type="tel" value={whatsappNumber} onChange={(e) => setWhatsappNumber(e.target.value)} placeholder="Paste number (any format)" />
             {whatsappNumber && <p className="text-xs text-muted-foreground mt-1">Formatted: {formatWhatsApp(whatsappNumber) || "Need 10+ digits"}{mobile10.length === 10 ? " ✓" : ""}</p>}
+            <EstimateReturnHistory
+              mobile={whatsappNumber}
+              catalog={allTests}
+              selectedIds={selectedTests.map((test) => test.test_id)}
+              onAddTest={addTest}
+              onUseName={(name) => { if (!patientName.trim() && name && name !== "—") setPatientName(name.toUpperCase()); }}
+            />
           </div>
 
           {/* Visit Details */}
