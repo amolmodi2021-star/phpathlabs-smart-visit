@@ -52,6 +52,8 @@ export type PackageMember = {
   testName: string;
   everAbnormal: boolean;
   abnormalThisVisit: boolean;
+  lastBookedOn: string;
+  timesBooked: number;
 };
 
 export type LifetimeTest = {
@@ -383,14 +385,35 @@ export function attachPackageContents(
   if (byId.size === 0) return history;
   const { onVisit, abnormalTests } = abnormalSets(abnormalVisits);
 
+  const bookingStats = (testId: string) => {
+    let timesBooked = 0;
+    let lastBookedOn = "";
+    for (const visit of history.visits) {
+      const direct = visit.tests.some((test) => test.testId === testId);
+      const viaPackage = visit.tests.some((test) => {
+        const members = byId.get(test.testId);
+        return !!members?.some((member) => member.testId === testId);
+      });
+      if (!direct && !viaPackage) continue;
+      timesBooked += 1;
+      if (!lastBookedOn || timeOf(visit.registeredOn) > timeOf(lastBookedOn)) lastBookedOn = visit.registeredOn;
+    }
+    return { timesBooked, lastBookedOn };
+  };
+
   const packaged = history.tests.map((test) => {
     if (!byId.has(test.testId)) return test;
-    const includedTests = (byId.get(test.testId) || []).map((member) => ({
-      testId: member.testId,
-      testName: member.testName,
-      everAbnormal: abnormalTests.has(member.testId),
-      abnormalThisVisit: false,
-    }));
+    const includedTests = (byId.get(test.testId) || []).map((member) => {
+      const stats = bookingStats(member.testId);
+      return {
+        testId: member.testId,
+        testName: member.testName,
+        everAbnormal: abnormalTests.has(member.testId),
+        abnormalThisVisit: false,
+        lastBookedOn: stats.lastBookedOn,
+        timesBooked: stats.timesBooked,
+      };
+    });
     return {
       ...test,
       isPackage: true,
@@ -399,22 +422,27 @@ export function attachPackageContents(
     };
   });
 
+  const shownUnderPackage = new Set<string>();
+  for (const test of packaged) {
+    if (!test.isPackage) continue;
+    for (const member of test.includedTests) {
+      if (member.everAbnormal) shownUnderPackage.add(member.testId);
+    }
+  }
+
   const known = new Set(packaged.map((test) => test.testId));
   const extras: LifetimeTest[] = [];
-  const packageRows = packaged
-    .filter((test) => test.isPackage)
-    .slice()
-    .sort((a, b) => timeOf(b.lastBookedOn) - timeOf(a.lastBookedOn));
-  for (const pkg of packageRows) {
-    for (const member of pkg.includedTests) {
+  for (const test of packaged) {
+    if (!test.isPackage) continue;
+    for (const member of test.includedTests) {
       if (member.everAbnormal || known.has(member.testId)) continue;
       known.add(member.testId);
       extras.push({
         key: member.testId,
         testId: member.testId,
         testName: member.testName,
-        timesBooked: pkg.timesBooked,
-        lastBookedOn: pkg.lastBookedOn,
+        timesBooked: member.timesBooked,
+        lastBookedOn: member.lastBookedOn,
         everAbnormal: false,
         isPackage: false,
         includedTests: [],
@@ -423,11 +451,15 @@ export function attachPackageContents(
   }
 
   const tests = [
-    ...packaged.map((test) => (
-      test.isPackage
-        ? { ...test, includedTests: test.includedTests.filter((member) => member.everAbnormal) }
-        : test
-    )),
+    ...packaged.map((test) => {
+      if (test.isPackage) {
+        return { ...test, includedTests: test.includedTests.filter((member) => member.everAbnormal) };
+      }
+      if (shownUnderPackage.has(test.testId)) return null;
+      const stats = bookingStats(test.testId);
+      if (stats.timesBooked === 0) return test;
+      return { ...test, timesBooked: stats.timesBooked, lastBookedOn: stats.lastBookedOn };
+    }).filter((test): test is LifetimeTest => test !== null),
     ...extras,
   ].sort((a, b) => {
     if (a.everAbnormal !== b.everAbnormal) return a.everAbnormal ? -1 : 1;
@@ -443,6 +475,8 @@ export function attachPackageContents(
         testName: member.testName,
         everAbnormal: abnormalTests.has(member.testId),
         abnormalThisVisit: onVisit.has(`${visit.registrationId}|${member.testId}`),
+        lastBookedOn: visit.registeredOn,
+        timesBooked: 1,
       }));
       return {
         ...test,

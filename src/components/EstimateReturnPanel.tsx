@@ -211,8 +211,8 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                   <button type="button" className="truncate pl-3 text-left text-sm" onClick={() => toggleResults(member.testId, where)}>
                     {member.testName}
                   </button>
-                  <span />
-                  <span />
+                  <span className="text-xs text-muted-foreground">{dayLabel(member.lastBookedOn)}</span>
+                  <span className="text-right text-xs tabular-nums text-muted-foreground">{member.timesBooked}×</span>
                   {renderAdd(member.testId, member.testName)}
                 </div>
               ) : (

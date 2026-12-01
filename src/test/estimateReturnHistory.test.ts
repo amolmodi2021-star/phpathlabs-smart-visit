@@ -103,8 +103,10 @@ describe("estimate return history", () => {
     expect(sehat?.isPackage).toBe(true);
     expect(sehat?.everAbnormal).toBe(true);
     expect(sehat?.includedTests.map((test) => test.testName)).toEqual(["SGPT"]);
-    expect(history.tests.find((test) => test.testId === "tsh")).toMatchObject({ everAbnormal: false, isPackage: false });
-    expect(history.tests.filter((test) => test.testId === "cbc")).toHaveLength(1);
+    expect(sehat?.includedTests[0]).toMatchObject({ lastBookedOn: "2026-06-01T04:30:00.000Z", timesBooked: 2 });
+    expect(history.tests.find((test) => test.testId === "sgpt")).toBeUndefined();
+    expect(history.tests.find((test) => test.testId === "tsh")).toMatchObject({ everAbnormal: false, isPackage: false, timesBooked: 2 });
+    expect(history.tests.find((test) => test.testId === "cbc")).toMatchObject({ timesBooked: 2, lastBookedOn: "2026-06-01T04:30:00.000Z" });
     expect(history.visits[0].tests[0].includedTests.map((test) => test.testName)).toEqual(["CBC", "SGPT", "TSH"]);
     expect(history.visits[0].tests[0].includedTests[1].abnormalThisVisit).toBe(true);
     expect(history.visits[1].tests[0].abnormalThisVisit).toBe(false);
