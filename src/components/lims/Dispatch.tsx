@@ -311,6 +311,15 @@ function buildFullDispatchEntry(
   };
 }
 
+function registeredWhatsAppDigits(raw: string | null | undefined): string {
+  const digits = String(raw || "").replace(/\D/g, "");
+  if (digits.length === 10) return digits;
+  if (digits.length === 12 && digits.startsWith("91")) return digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) return digits.slice(1);
+  if (digits.length > 10) return digits.slice(-10);
+  return digits;
+}
+
 const Dispatch = () => {
   const isMobile = useIsMobile();
   const navigate = useNavigate();
@@ -992,20 +1001,20 @@ const Dispatch = () => {
       toast.error("No reports available to send");
       return;
     }
-    setSendToPhone(String(entry.registration.mobile_number || "").replace(/\D/g, "").slice(-10));
+    setSendToPhone(registeredWhatsAppDigits(entry.registration.mobile_number));
     setSendToEntry(entry);
   };
 
-  /** Queue report WhatsApp to a user-entered number — does not change dispatch status. */
+  /** Queue another copy of the report. Works after dispatch, any number of times, and does not change status. */
   const sendReportsToNumber = async (entry: DispatchEntry, rawPhone: string) => {
     const reg = entry.registration;
     if (isPaymentBlocked(reg)) {
       setDueBlockEntry(entry);
       return;
     }
-    const phone = String(rawPhone || "").replace(/\D/g, "").slice(-10);
+    const phone = String(rawPhone || "").replace(/\D/g, "");
     if (phone.length !== 10) {
-      toast.error("Enter a valid 10-digit mobile number");
+      toast.error("Mobile number must be exactly 10 digits");
       return;
     }
 
@@ -1830,7 +1839,7 @@ const Dispatch = () => {
                 placeholder="10-digit mobile"
                 maxLength={15}
                 value={sendToPhone}
-                onChange={(e) => setSendToPhone(e.target.value.replace(/[^\d]/g, "").slice(0, 15))}
+                onChange={(e) => setSendToPhone(e.target.value.replace(/\D/g, "").slice(0, 10))}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && sendToEntry) {
                     e.preventDefault();
@@ -1839,7 +1848,7 @@ const Dispatch = () => {
                 }}
               />
               <p className="text-xs text-muted-foreground">
-                Enter any number the patient requests. Does not change dispatch status.
+                The registered number is filled in. Change it to send to someone else. This can be used again after the report is dispatched, as many times as you need. Dispatch status is not changed.
               </p>
             </div>
             <div className="flex gap-2 justify-end">
@@ -1856,7 +1865,7 @@ const Dispatch = () => {
               <Button
                 type="button"
                 className="gap-1"
-                disabled={!sendToEntry || sendToPhone.replace(/\D/g, "").slice(-10).length !== 10}
+                disabled={!sendToEntry || sendToPhone.replace(/\D/g, "").length !== 10}
                 onClick={() => sendToEntry && void sendReportsToNumber(sendToEntry, sendToPhone)}
               >
                 <Phone className="h-4 w-4" />
