@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { isAuthenticated } from "@/lib/auth";
 import { runAutoDispatchTick } from "@/lib/autoDispatchAllApproved";
+import { applyDispatchSent } from "@/lib/dispatchSentSignal";
 
 /** While someone is signed in, send All Approved reports that have waited 30 minutes, and refresh Dispatch when a report goes out. */
 export function useAutoDispatchAllApproved() {
@@ -11,23 +12,10 @@ export function useAutoDispatchAllApproved() {
   useEffect(() => {
     if (typeof window === "undefined" || window.parent !== window) return;
     let stopped = false;
-    let refreshTimer: number | null = null;
 
     const tick = () => {
       if (stopped || !isAuthenticated()) return;
       void runAutoDispatchTick(qc);
-    };
-
-    const refreshDispatch = () => {
-      if (refreshTimer != null) return;
-      refreshTimer = window.setTimeout(() => {
-        refreshTimer = null;
-        if (stopped) return;
-        void qc.invalidateQueries({ queryKey: ["dispatch_regs"] });
-        void qc.invalidateQueries({ queryKey: ["dispatch_filtered_ids"] });
-        void qc.invalidateQueries({ queryKey: ["dispatch_detail_results"] });
-        void qc.invalidateQueries({ queryKey: ["dispatch_detail_snips"] });
-      }, 400);
     };
 
     const first = window.setTimeout(tick, 20_000);
@@ -37,7 +25,11 @@ export function useAutoDispatchAllApproved() {
       .on(
         "postgres_changes",
         { event: "INSERT", schema: "public", table: "lims_dispatch_notify" },
-        () => refreshDispatch(),
+        (payload) => {
+          const row = (payload as { new?: { registration_id?: string; fully_sent?: boolean } }).new;
+          if (stopped || !row?.registration_id) return;
+          applyDispatchSent(qc, row.registration_id, row.fully_sent !== false);
+        },
       )
       .subscribe();
 
@@ -45,7 +37,6 @@ export function useAutoDispatchAllApproved() {
       stopped = true;
       window.clearTimeout(first);
       window.clearInterval(every);
-      if (refreshTimer != null) window.clearTimeout(refreshTimer);
       void supabase.removeChannel(channel);
     };
   }, [qc]);

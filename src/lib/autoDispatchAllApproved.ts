@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { ensureApprovedReportSnapshotHealed } from "@/lib/patientResultLookup";
 import { maybeQueueGoogleReviewAfterDispatch } from "@/lib/googleReviewRequest";
+import { applyDispatchSent } from "@/lib/dispatchSentSignal";
 import { propagateRegistrationChange } from "@/lib/limsPropagation";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { toast } from "sonner";
@@ -172,11 +173,11 @@ export async function runAutoDispatchTick(qc: QueryClient): Promise<void> {
         ok = await queueReportInFrame(row.registration_id, reportable, phone);
         if (ok) {
           await markTestsDispatched(qc, row);
-          await supabase.from("lims_dispatch_notify" as any).insert({ registration_id: row.registration_id });
-          await qc.invalidateQueries({ queryKey: ["dispatch_regs"] });
-          await qc.invalidateQueries({ queryKey: ["dispatch_filtered_ids"] });
-          await qc.invalidateQueries({ queryKey: ["dispatch_detail_results", row.registration_id] });
-          await qc.invalidateQueries({ queryKey: ["dispatch_detail_snips", row.registration_id] });
+          applyDispatchSent(qc, row.registration_id, true);
+          await supabase.from("lims_dispatch_notify" as any).insert({
+            registration_id: row.registration_id,
+            fully_sent: true,
+          });
           toast.success(`Report sent automatically — ${patientDisplayName(row)}`);
         }
       } catch (err) {

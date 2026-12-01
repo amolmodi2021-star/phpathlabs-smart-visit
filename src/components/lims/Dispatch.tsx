@@ -1,6 +1,6 @@
 import RefreshButton from "@/components/lims/RefreshButton";
 import PageSizeSelect from "@/components/lims/PageSizeSelect";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { useNavigate } from "react-router-dom";
 import { propagateRegistrationChange } from "@/lib/limsPropagation";
 import { useLimsTabActive } from "@/lib/limsTabActive";
@@ -37,6 +37,13 @@ import { useNewArrivalsBadge } from "@/hooks/useNewArrivalsBadge";
 import NewBadge from "./NewBadge";
 import { openReportForManualWhatsApp, queueApprovedReportWhatsApp, tryQueueCachedReportWhatsApp } from "@/lib/dispatchReportWhatsApp";
 import { registrationHasUnsentApprovedTests } from "@/lib/autoDispatchAllApproved";
+import {
+  applyDispatchSent,
+  getDispatchSentVersion,
+  isDispatchRowHidden,
+  releaseDispatchSentIfListed,
+  subscribeDispatchSent,
+} from "@/lib/dispatchSentSignal";
 import { ensureApprovedReportSnapshotHealed } from "@/lib/patientResultLookup";
 import { maybeQueueGoogleReviewAfterDispatch } from "@/lib/googleReviewRequest";
 import { dismissFailedWhatsAppConsoleJobs, dismissAllFailedWhatsAppConsoleJobs } from "@/lib/whatsappConsoleBridge";
@@ -402,6 +409,7 @@ const Dispatch = () => {
     data: filteredDispatchIds = [] as string[],
     isLoading: loadingIds,
     isPlaceholderData: idsPlaceholder,
+    dataUpdatedAt: idsUpdatedAt,
   } = useQuery({
     queryKey: [
       "dispatch_filtered_ids",
@@ -426,6 +434,15 @@ const Dispatch = () => {
     },
     staleTime: 120_000,
   });
+
+  const dispatchSentVersion = useSyncExternalStore(
+    subscribeDispatchSent,
+    getDispatchSentVersion,
+    getDispatchSentVersion,
+  );
+  useEffect(() => {
+    releaseDispatchSentIfListed(listMode, filteredDispatchIds, idsUpdatedAt);
+  }, [listMode, filteredDispatchIds, idsUpdatedAt]);
 
   const dispatchCount = filteredDispatchIds.length;
   const todayRange =
@@ -605,10 +622,11 @@ const Dispatch = () => {
     (loadingDetailResults || loadingDetailTubes || loadingDetailSnips || loadingDetailHeld ||
       !detailResultsFetched || !detailTubesFetched || !detailSnipsFetched || !detailHeldFetched);
 
-  const selectedReg = useMemo(
-    () => registrations.find((r: any) => r.id === selectedPatientId) || null,
-    [registrations, selectedPatientId],
-  );
+  const selectedReg = useMemo(() => {
+    const row = registrations.find((r: any) => r.id === selectedPatientId) || null;
+    if (row && isDispatchRowHidden(row.id, listMode)) return null;
+    return row;
+  }, [registrations, selectedPatientId, listMode, dispatchSentVersion]);
 
   /** Full entry for detail panel — only when detail data is ready. */
   const selectedEntry = useMemo(() => {
@@ -619,7 +637,7 @@ const Dispatch = () => {
 
   /** Lightweight list cards — registrations only (no results/tubes/snips). */
   const listEntries = useMemo(() => {
-    const rows: DispatchEntry[] = registrations.map((reg: any) => {
+    const rows: DispatchEntry[] = registrations.filter((reg: any) => !isDispatchRowHidden(reg.id, listMode)).map((reg: any) => {
       // Keep selected row in sync with the detail panel (reg.status cache can lag after Dispatch All).
       const completionStatus: DispatchEntry["completionStatus"] =
         selectedEntry && selectedEntry.registration.id === reg.id
@@ -646,7 +664,7 @@ const Dispatch = () => {
       if (bActivestat !== aActivestat) return bActivestat - aActivestat;
       return String(b.registration.invoice_number || "").localeCompare(String(a.registration.invoice_number || ""));
     });
-  }, [registrations, selectedEntry]);
+  }, [registrations, selectedEntry, listMode, dispatchSentVersion]);
 
   // All Approved: only show approved + already-dispatched tests (hide anything not yet approved).
   const selectedDetailTests = useMemo(() => {
@@ -716,9 +734,8 @@ const Dispatch = () => {
     const stillUnsent = await registrationHasUnsentApprovedTests(reg.id);
     if (!stillUnsent) {
       toast.message("This report was already sent. Refreshing the list.");
-      await qc.refetchQueries({ queryKey: ["dispatch_regs"], type: "active" });
-      await qc.invalidateQueries({ queryKey: ["dispatch_detail_results", reg.id] });
-      await qc.invalidateQueries({ queryKey: ["dispatch_detail_snips", reg.id] });
+      applyDispatchSent(qc, reg.id, true);
+      void supabase.from("lims_dispatch_notify" as any).insert({ registration_id: reg.id, fully_sent: true });
       return;
     }
     const claim = await (supabase as any).rpc("lims_claim_dispatch_send", {
@@ -728,7 +745,7 @@ const Dispatch = () => {
     });
     if (!claim.error && claim.data === false) {
       toast.message("This report is already being sent. Refreshing the list.");
-      await qc.refetchQueries({ queryKey: ["dispatch_regs"], type: "active" });
+      applyDispatchSent(qc, reg.id, false);
       return;
     }
     const claimedSend = !claim.error && claim.data === true;
@@ -782,7 +799,12 @@ const Dispatch = () => {
         throw new Error(queued.error || "Failed to queue report WhatsApp");
       }
       releaseClaim(true);
-      void supabase.from("lims_dispatch_notify" as any).insert({ registration_id: reg.id });
+      const fullySent = !entry.tests.some((t) => t.status !== "approved" && t.status !== "dispatched");
+      applyDispatchSent(qc, reg.id, fullySent);
+      void supabase.from("lims_dispatch_notify" as any).insert({
+        registration_id: reg.id,
+        fully_sent: fullySent,
+      });
 
       const now = new Date().toISOString();
       const dispatcher = getCurrentUserName();
