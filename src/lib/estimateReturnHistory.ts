@@ -383,7 +383,7 @@ export function attachPackageContents(
   if (byId.size === 0) return history;
   const { onVisit, abnormalTests } = abnormalSets(abnormalVisits);
 
-  const tests = history.tests.map((test) => {
+  const packaged = history.tests.map((test) => {
     if (!byId.has(test.testId)) return test;
     const includedTests = (byId.get(test.testId) || []).map((member) => ({
       testId: member.testId,
@@ -397,7 +397,39 @@ export function attachPackageContents(
       includedTests,
       everAbnormal: test.everAbnormal || includedTests.some((member) => member.everAbnormal),
     };
-  }).sort((a, b) => {
+  });
+
+  const known = new Set(packaged.map((test) => test.testId));
+  const extras: LifetimeTest[] = [];
+  const packageRows = packaged
+    .filter((test) => test.isPackage)
+    .slice()
+    .sort((a, b) => timeOf(b.lastBookedOn) - timeOf(a.lastBookedOn));
+  for (const pkg of packageRows) {
+    for (const member of pkg.includedTests) {
+      if (member.everAbnormal || known.has(member.testId)) continue;
+      known.add(member.testId);
+      extras.push({
+        key: member.testId,
+        testId: member.testId,
+        testName: member.testName,
+        timesBooked: pkg.timesBooked,
+        lastBookedOn: pkg.lastBookedOn,
+        everAbnormal: false,
+        isPackage: false,
+        includedTests: [],
+      });
+    }
+  }
+
+  const tests = [
+    ...packaged.map((test) => (
+      test.isPackage
+        ? { ...test, includedTests: test.includedTests.filter((member) => member.everAbnormal) }
+        : test
+    )),
+    ...extras,
+  ].sort((a, b) => {
     if (a.everAbnormal !== b.everAbnormal) return a.everAbnormal ? -1 : 1;
     return timeOf(b.lastBookedOn) - timeOf(a.lastBookedOn);
   });

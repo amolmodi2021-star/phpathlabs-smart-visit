@@ -95,17 +95,17 @@ describe("estimate return history", () => {
         ],
         [{ registrationId: "a", testId: "sgpt" }],
       ),
-      [{ packageId: "sehat", tests: [{ testId: "cbc", testName: "CBC" }, { testId: "sgpt", testName: "SGPT" }] }],
+      [{ packageId: "sehat", tests: [{ testId: "cbc", testName: "CBC" }, { testId: "sgpt", testName: "SGPT" }, { testId: "tsh", testName: "TSH" }] }],
       [{ registrationId: "a", testId: "sgpt" }],
     );
 
     const sehat = history.tests.find((test) => test.testId === "sehat");
     expect(sehat?.isPackage).toBe(true);
     expect(sehat?.everAbnormal).toBe(true);
-    expect(sehat?.includedTests.map((test) => [test.testName, test.everAbnormal])).toEqual([
-      ["CBC", false],
-      ["SGPT", true],
-    ]);
+    expect(sehat?.includedTests.map((test) => test.testName)).toEqual(["SGPT"]);
+    expect(history.tests.find((test) => test.testId === "tsh")).toMatchObject({ everAbnormal: false, isPackage: false });
+    expect(history.tests.filter((test) => test.testId === "cbc")).toHaveLength(1);
+    expect(history.visits[0].tests[0].includedTests.map((test) => test.testName)).toEqual(["CBC", "SGPT", "TSH"]);
     expect(history.visits[0].tests[0].includedTests[1].abnormalThisVisit).toBe(true);
     expect(history.visits[1].tests[0].abnormalThisVisit).toBe(false);
     expect(history.visits[1].tests[1].isPackage).toBe(false);
