@@ -8,7 +8,6 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
@@ -27,6 +26,8 @@ import EditEstimateDialog from "@/components/EditEstimateDialog";
 import TimeSlotPicker from "@/components/TimeSlotPicker";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { assertNoDuplicatePendingHomeVisit } from "@/lib/homeVisitDuplicates";
+import KnownAddressField from "@/components/KnownAddressField";
+import { mobileLast10, normalizeAddress } from "@/lib/knownAddresses";
 
 const EstimateDashboard = () => {
   useRealtimeSync("estimates", ["estimates"]);
@@ -36,7 +37,8 @@ const EstimateDashboard = () => {
   const { getUnavailableReason } = usePhlebotomistAvailability();
   const [selected, setSelected] = useState<string[]>([]);
   const [bookingEstimate, setBookingEstimate] = useState<any>(null);
-  const [visitForm, setVisitForm] = useState({ patient_name: "", visit_date: "", visit_time: "", address: "", phlebotomist_id: "", home_visit_charges: "" });
+  const emptyVisitForm = { patient_name: "", whatsapp_number: "", visit_date: "", visit_time: "", address: "", phlebotomist_id: "", home_visit_charges: "" };
+  const [visitForm, setVisitForm] = useState(emptyVisitForm);
   const [exportDialog, setExportDialog] = useState(false);
   const [editEstimate, setEditEstimate] = useState<any>(null);
   const [search, setSearch] = useState("");
@@ -101,7 +103,10 @@ const EstimateDashboard = () => {
 
   const bookVisitMutation = useMutation({
     mutationFn: async () => {
-      if (!visitForm.visit_date || !visitForm.visit_time || !visitForm.address) throw new Error("Fill all required fields");
+      const cleanNumber = mobileLast10(visitForm.whatsapp_number);
+      const cleanAddress = normalizeAddress(visitForm.address);
+      if (cleanNumber.length !== 10) throw new Error("Enter a 10-digit WhatsApp number");
+      if (!visitForm.visit_date || !visitForm.visit_time || !cleanAddress) throw new Error("Fill all required fields");
       const selectedDateTime = new Date(`${visitForm.visit_date}T${visitForm.visit_time}:00`);
       if (Number.isNaN(selectedDateTime.getTime())) throw new Error("Invalid visit date/time");
       if (selectedDateTime.getTime() < Date.now()) throw new Error("Cannot book for date/time that has already passed");
@@ -109,8 +114,8 @@ const EstimateDashboard = () => {
       const hvCharges = parseFloat(visitForm.home_visit_charges) || 0;
 
       await assertNoDuplicatePendingHomeVisit({
-        whatsappNumber: est.whatsapp_number,
-        patientName: est.patient_name,
+        whatsappNumber: cleanNumber,
+        patientName: visitForm.patient_name || est.patient_name,
         visitDate: visitForm.visit_date,
         visitTime: visitForm.visit_time,
       });
@@ -119,13 +124,19 @@ const EstimateDashboard = () => {
         estimate_id: est.id,
         visit_date: visitForm.visit_date,
         visit_time: visitForm.visit_time,
-        address: visitForm.address,
+        address: cleanAddress,
         phlebotomist_id: visitForm.phlebotomist_id || null,
       });
       if (visitError) throw visitError;
 
       const newFinal = Number(est.total_amount) - Number(est.discount_amount) + hvCharges;
-      const { error: statusError } = await supabase.from("estimates").update({ status: "Home Visit Booked", home_visit_charges: hvCharges, final_amount: newFinal }).eq("id", est.id);
+      const { error: statusError } = await supabase.from("estimates").update({
+        status: "Home Visit Booked",
+        home_visit_charges: hvCharges,
+        final_amount: newFinal,
+        whatsapp_number: cleanNumber,
+        patient_name: visitForm.patient_name || est.patient_name,
+      }).eq("id", est.id);
       if (statusError) throw statusError;
 
       // WhatsApp
@@ -146,18 +157,18 @@ const EstimateDashboard = () => {
           footer: templates.footer_text,
           visitDate: format(new Date(visitForm.visit_date), "dd-MM-yyyy"),
           visitTime: (() => { const [h, m] = visitForm.visit_time.split(":"); const hour = parseInt(h, 10); return `${hour % 12 || 12}:${m} ${hour >= 12 ? "PM" : "AM"}`; })(),
-          address: visitForm.address,
-          patientName: est.patient_name ? est.patient_name.toUpperCase() : undefined,
+          address: cleanAddress,
+          patientName: (visitForm.patient_name || est.patient_name) ? String(visitForm.patient_name || est.patient_name).toUpperCase() : undefined,
         });
-        await logMessageSend(est.whatsapp_number, est.patient_name, "Estimate", undefined, undefined, msg);
-        shareOnWhatsApp(est.whatsapp_number, msg);
+        await logMessageSend(cleanNumber, visitForm.patient_name || est.patient_name, "Estimate", undefined, undefined, msg);
+        shareOnWhatsApp(cleanNumber, msg);
       }
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["estimates"] });
       qc.invalidateQueries({ queryKey: ["home_visits"] });
       setBookingEstimate(null);
-      setVisitForm({ patient_name: "", visit_date: "", visit_time: "", address: "", phlebotomist_id: "", home_visit_charges: "" });
+      setVisitForm(emptyVisitForm);
       toast.success("Home visit booked!");
     },
     onError: (e: Error) => toast.error(e.message),
@@ -302,7 +313,18 @@ const EstimateDashboard = () => {
                       <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => setEditEstimate(est)}>
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
-                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setBookingEstimate(est); setVisitForm(p => ({ ...p, patient_name: est.patient_name || "", home_visit_charges: Number(est.home_visit_charges) > 0 ? String(est.home_visit_charges) : "" })); }}>
+                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => {
+                        setBookingEstimate(est);
+                        setVisitForm({
+                          patient_name: est.patient_name || "",
+                          whatsapp_number: est.whatsapp_number || "",
+                          visit_date: "",
+                          visit_time: "",
+                          address: "",
+                          phlebotomist_id: "",
+                          home_visit_charges: Number(est.home_visit_charges) > 0 ? String(est.home_visit_charges) : "",
+                        });
+                      }}>
                         <MapPin className="h-3.5 w-3.5 mr-1" />Book Visit
                       </Button>
                       {(() => {
@@ -335,6 +357,22 @@ const EstimateDashboard = () => {
             <div>
               <Label>Patient Name</Label>
               <Input value={visitForm.patient_name} onChange={(e) => setVisitForm(p => ({ ...p, patient_name: e.target.value }))} placeholder="Patient name (optional)" />
+            </div>
+            <div>
+              <Label>WhatsApp Number *</Label>
+              <Input
+                type="tel"
+                value={visitForm.whatsapp_number}
+                onChange={(e) => setVisitForm(p => ({ ...p, whatsapp_number: e.target.value, address: mobileLast10(e.target.value) === mobileLast10(p.whatsapp_number) ? p.address : "" }))}
+                placeholder="Paste number (any format)"
+                required
+              />
+              {visitForm.whatsapp_number && (
+                <p className="text-xs text-muted-foreground mt-1">
+                  Formatted: {mobileLast10(visitForm.whatsapp_number) || "Need 10+ digits"}
+                  {mobileLast10(visitForm.whatsapp_number).length === 10 ? " ✓" : ""}
+                </p>
+              )}
             </div>
             <div>
               <Label>Visit Date *</Label>
@@ -396,7 +434,12 @@ const EstimateDashboard = () => {
                 onSelectTime={(t) => setVisitForm(p => ({ ...p, visit_time: t }))}
               />
             </div>
-            <div><Label>Address *</Label><Textarea value={visitForm.address} onChange={(e) => setVisitForm(p => ({ ...p, address: e.target.value }))} required rows={3} /></div>
+            <KnownAddressField
+              active={!!bookingEstimate}
+              mobile={visitForm.whatsapp_number}
+              address={visitForm.address}
+              onAddressChange={(address) => setVisitForm(p => ({ ...p, address }))}
+            />
             <div><Label>Home Visit Charges (₹)</Label><Input type="number" value={visitForm.home_visit_charges} onChange={(e) => setVisitForm(p => ({ ...p, home_visit_charges: e.target.value }))} placeholder="0" /></div>
             <Button type="submit" className="w-full" disabled={bookVisitMutation.isPending}>Book & Share on WhatsApp</Button>
           </form>
