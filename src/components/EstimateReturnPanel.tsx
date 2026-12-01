@@ -49,7 +49,15 @@ function agoLabel(iso: string | null | undefined): string {
   return `${years}yr ${months}mo`;
 }
 
-const LIFE_ROW = "grid grid-cols-[minmax(0,1fr)_5.25rem_4.5rem_2.25rem_4.25rem] items-center gap-x-2 px-2";
+function LifetimeFacts({ iso, times }: { iso: string; times: number }) {
+  return (
+    <div className="mt-0.5 grid grid-cols-[5.4rem_4.6rem_2.4rem] gap-x-2 text-xs text-muted-foreground">
+      <span className="whitespace-nowrap">{dayLabel(iso)}</span>
+      <span className="whitespace-nowrap">{agoLabel(iso)}</span>
+      <span className="whitespace-nowrap text-right tabular-nums">{times}×</span>
+    </div>
+  );
+}
 
 function flagLabel(flag: string, abnormal: boolean): string {
   const value = flag.trim().toUpperCase();
@@ -222,14 +230,14 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           return (
             <div key={member.testId} className={abnormal ? "bg-warning/10" : undefined}>
               {where === "life" ? (
-                <div className={`${LIFE_ROW} py-0.5`}>
-                  <button type="button" className="truncate pl-3 text-left text-sm" onClick={() => toggleResults(member.testId, where)}>
-                    {member.testName}
-                  </button>
-                  <span className="text-xs text-muted-foreground">{dayLabel(member.lastBookedOn)}</span>
-                  <span className="text-xs text-muted-foreground">{agoLabel(member.lastBookedOn)}</span>
-                  <span className="text-right text-xs tabular-nums text-muted-foreground">{member.timesBooked}×</span>
-                  {renderAdd(member.testId, member.testName)}
+                <div className="px-2 py-1">
+                  <div className="flex items-start gap-2">
+                    <button type="button" className="min-w-0 flex-1 break-words pl-3 text-left text-sm leading-snug" onClick={() => toggleResults(member.testId, where)}>
+                      {member.testName}
+                    </button>
+                    {renderAdd(member.testId, member.testName)}
+                  </div>
+                  <LifetimeFacts iso={member.lastBookedOn} times={member.timesBooked} />
                 </div>
               ) : (
                 <div className="flex items-center gap-2 px-2 py-0.5">
@@ -249,18 +257,18 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
   const renderLifetimeRow = (test: LifetimeTest) => (
     <div key={test.key} className={!test.isPackage && test.everAbnormal ? "bg-warning/10" : undefined}>
-      <div className={`${LIFE_ROW} py-1.5`}>
-        {test.isPackage ? (
-          <span className="truncate text-sm" title={test.testName}>{`(${test.testName})`}</span>
-        ) : (
-          <button type="button" className="truncate text-left text-sm" title={test.testName} onClick={() => toggleResults(test.key, "life")}>
-            {test.testName}
-          </button>
-        )}
-        <span className="text-xs text-muted-foreground">{dayLabel(test.lastBookedOn)}</span>
-        <span className="text-xs text-muted-foreground">{agoLabel(test.lastBookedOn)}</span>
-        <span className="text-right text-xs tabular-nums text-muted-foreground">{test.timesBooked}×</span>
-        {renderAdd(test.testId, test.testName)}
+      <div className="px-2 py-1.5">
+        <div className="flex items-start gap-2">
+          {test.isPackage ? (
+            <span className="min-w-0 flex-1 break-words text-sm leading-snug" title={test.testName}>{`(${test.testName})`}</span>
+          ) : (
+            <button type="button" className="min-w-0 flex-1 break-words text-left text-sm leading-snug" title={test.testName} onClick={() => toggleResults(test.key, "life")}>
+              {test.testName}
+            </button>
+          )}
+          {renderAdd(test.testId, test.testName)}
+        </div>
+        <LifetimeFacts iso={test.lastBookedOn} times={test.timesBooked} />
       </div>
       {renderIncluded(test.includedTests, "life")}
       {!test.isPackage && renderHistory(test.key, "life")}
@@ -367,12 +375,13 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Lifetime</p>
               <div className="divide-y overflow-hidden rounded-md border bg-background">
-                <div className={`${LIFE_ROW} py-1 text-[11px] text-muted-foreground`}>
+                <div className="px-2 py-1 text-[11px] text-muted-foreground">
                   <span>Test</span>
-                  <span>Last</span>
-                  <span>Ago</span>
-                  <span className="text-right">Times</span>
-                  <span />
+                  <div className="mt-0.5 grid grid-cols-[5.4rem_4.6rem_2.4rem] gap-x-2">
+                    <span>Last</span>
+                    <span>Ago</span>
+                    <span className="text-right">Times</span>
+                  </div>
                 </div>
                 {abnormal.map(renderLifetimeRow)}
                 {other.length > 0 && abnormal.length > 0 && (
