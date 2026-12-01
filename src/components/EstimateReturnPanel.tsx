@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { format } from "date-fns";
+import { differenceInMonths, format } from "date-fns";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { mobileLast10 } from "@/lib/knownAddresses";
@@ -35,6 +35,21 @@ function dayLabel(iso: string | null | undefined): string {
   if (Number.isNaN(date.getTime())) return "—";
   return format(date, "dd MMM yy");
 }
+
+function agoLabel(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  const total = differenceInMonths(new Date(), date);
+  if (total <= 0) return "0mo";
+  const years = Math.floor(total / 12);
+  const months = total % 12;
+  if (years === 0) return `${months}mo`;
+  if (months === 0) return `${years}yr`;
+  return `${years}yr ${months}mo`;
+}
+
+const LIFE_ROW = "grid grid-cols-[minmax(0,1fr)_5.25rem_4.5rem_2.25rem_4.25rem] items-center gap-x-2 px-2";
 
 function flagLabel(flag: string, abnormal: boolean): string {
   const value = flag.trim().toUpperCase();
@@ -207,11 +222,12 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           return (
             <div key={member.testId} className={abnormal ? "bg-warning/10" : undefined}>
               {where === "life" ? (
-                <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.25rem_4.25rem] items-center gap-x-2 px-2 py-0.5">
+                <div className={`${LIFE_ROW} py-0.5`}>
                   <button type="button" className="truncate pl-3 text-left text-sm" onClick={() => toggleResults(member.testId, where)}>
                     {member.testName}
                   </button>
                   <span className="text-xs text-muted-foreground">{dayLabel(member.lastBookedOn)}</span>
+                  <span className="text-xs text-muted-foreground">{agoLabel(member.lastBookedOn)}</span>
                   <span className="text-right text-xs tabular-nums text-muted-foreground">{member.timesBooked}×</span>
                   {renderAdd(member.testId, member.testName)}
                 </div>
@@ -233,7 +249,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
 
   const renderLifetimeRow = (test: LifetimeTest) => (
     <div key={test.key} className={!test.isPackage && test.everAbnormal ? "bg-warning/10" : undefined}>
-      <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.25rem_4.25rem] items-center gap-x-2 px-2 py-1.5">
+      <div className={`${LIFE_ROW} py-1.5`}>
         {test.isPackage ? (
           <span className="truncate text-sm" title={test.testName}>{`(${test.testName})`}</span>
         ) : (
@@ -242,6 +258,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           </button>
         )}
         <span className="text-xs text-muted-foreground">{dayLabel(test.lastBookedOn)}</span>
+        <span className="text-xs text-muted-foreground">{agoLabel(test.lastBookedOn)}</span>
         <span className="text-right text-xs tabular-nums text-muted-foreground">{test.timesBooked}×</span>
         {renderAdd(test.testId, test.testName)}
       </div>
@@ -350,9 +367,10 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
             <div className="space-y-1">
               <p className="text-xs font-medium text-muted-foreground">Lifetime</p>
               <div className="divide-y overflow-hidden rounded-md border bg-background">
-                <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.25rem_4.25rem] items-center gap-x-2 px-2 py-1 text-[11px] text-muted-foreground">
+                <div className={`${LIFE_ROW} py-1 text-[11px] text-muted-foreground`}>
                   <span>Test</span>
                   <span>Last</span>
+                  <span>Ago</span>
                   <span className="text-right">Times</span>
                   <span />
                 </div>
