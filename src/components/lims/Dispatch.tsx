@@ -36,6 +36,7 @@ import { shortIdsKey } from "@/lib/queryKeys";
 import { useNewArrivalsBadge } from "@/hooks/useNewArrivalsBadge";
 import NewBadge from "./NewBadge";
 import { openReportForManualWhatsApp, queueApprovedReportWhatsApp, tryQueueCachedReportWhatsApp } from "@/lib/dispatchReportWhatsApp";
+import { registrationHasUnsentApprovedTests } from "@/lib/autoDispatchAllApproved";
 import { ensureApprovedReportSnapshotHealed } from "@/lib/patientResultLookup";
 import { maybeQueueGoogleReviewAfterDispatch } from "@/lib/googleReviewRequest";
 import { dismissFailedWhatsAppConsoleJobs, dismissAllFailedWhatsAppConsoleJobs } from "@/lib/whatsappConsoleBridge";
@@ -712,8 +713,38 @@ const Dispatch = () => {
       setDueBlockEntry(entry);
       return;
     }
+    const stillUnsent = await registrationHasUnsentApprovedTests(reg.id);
+    if (!stillUnsent) {
+      toast.message("This report was already sent. Refreshing the list.");
+      await qc.refetchQueries({ queryKey: ["dispatch_regs"], type: "active" });
+      await qc.invalidateQueries({ queryKey: ["dispatch_detail_results", reg.id] });
+      await qc.invalidateQueries({ queryKey: ["dispatch_detail_snips", reg.id] });
+      return;
+    }
+    const claim = await (supabase as any).rpc("lims_claim_dispatch_send", {
+      p_registration_id: reg.id,
+      p_ready_since: new Date().toISOString(),
+      p_actor: getCurrentUserName() || "staff",
+    });
+    if (!claim.error && claim.data === false) {
+      toast.message("This report is already being sent. Refreshing the list.");
+      await qc.refetchQueries({ queryKey: ["dispatch_regs"], type: "active" });
+      return;
+    }
+    const claimedSend = !claim.error && claim.data === true;
+    let finishedClaim = false;
+    const releaseClaim = (ok: boolean) => {
+      if (!claimedSend || finishedClaim) return;
+      finishedClaim = true;
+      void (supabase as any).rpc("lims_finish_dispatch_send", {
+        p_registration_id: reg.id,
+        p_ok: ok,
+      });
+    };
+
     const phone = String(reg.mobile_number || "").replace(/\D/g, "").slice(-10);
     if (phone.length !== 10) {
+      releaseClaim(false);
       toast.error("No valid mobile number — cannot dispatch via WhatsApp");
       return;
     }
@@ -721,6 +752,7 @@ const Dispatch = () => {
     const reportable = entry.tests.filter((t) => t.status === "approved" || t.status === "dispatched");
     const testIds = reportable.map((t) => t.testId);
     if (testIds.length === 0) {
+      releaseClaim(false);
       toast.error("No reports available to dispatch");
       return;
     }
@@ -749,6 +781,8 @@ const Dispatch = () => {
       if (!queued.ok) {
         throw new Error(queued.error || "Failed to queue report WhatsApp");
       }
+      releaseClaim(true);
+      void supabase.from("lims_dispatch_notify" as any).insert({ registration_id: reg.id });
 
       const now = new Date().toISOString();
       const dispatcher = getCurrentUserName();
@@ -825,6 +859,7 @@ const Dispatch = () => {
           : `Report PDF sending to ${phone} via WhatsApp Console`) + reviewNote,
       });
     } catch (err: any) {
+      releaseClaim(false);
       toast.error(err.message || "Dispatch failed");
     } finally {
       setActionKey(null);

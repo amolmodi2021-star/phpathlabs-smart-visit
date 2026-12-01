@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet, useNavigate, useLocatio
 import { isAuthenticated, isTabAllowed, getFirstAllowedRoute, checkAuthEpochAndLogoutIfStale } from "@/lib/auth";
 import { supabase } from "@/integrations/supabase/client";
 import AppLayout from "@/components/AppLayout";
+import { useAutoDispatchAllApproved } from "@/hooks/useAutoDispatchAllApproved";
 import Login from "./pages/Login";
 import CreateEstimate from "./pages/CreateEstimate";
 import EstimateDashboard from "./pages/EstimateDashboard";
@@ -64,6 +65,7 @@ function TabGate({ route, children }: { route: string; children?: React.ReactNod
  * nothing is kept alive / fetched in the background for unopened tabs.
  */
 function AuthenticatedShell() {
+  useAutoDispatchAllApproved();
   if (!isAuthenticated()) return <Navigate to="/login" replace />;
   return (
     <AppLayout>

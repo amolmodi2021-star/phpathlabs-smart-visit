@@ -1895,6 +1895,13 @@ const LimsReportView = () => {
       console.warn("queueWa postMessage failed", e);
     }
     try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(payload, window.location.origin);
+      }
+    } catch {
+      // ignore
+    }
+    try {
       window.postMessage(payload, window.location.origin);
     } catch {
       // ignore
