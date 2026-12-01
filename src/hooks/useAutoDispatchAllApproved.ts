@@ -1,11 +1,9 @@
 import { useEffect } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { isAuthenticated } from "@/lib/auth";
-import { runAutoDispatchTick } from "@/lib/autoDispatchAllApproved";
 import { applyDispatchSent } from "@/lib/dispatchSentSignal";
 
-/** While someone is signed in, send All Approved reports that have waited 30 minutes, and refresh Dispatch when a report goes out. */
+/** When a report is sent, drop it from other open Dispatch screens. No timer and no list download. */
 export function useAutoDispatchAllApproved() {
   const qc = useQueryClient();
 
@@ -13,13 +11,6 @@ export function useAutoDispatchAllApproved() {
     if (typeof window === "undefined" || window.parent !== window) return;
     let stopped = false;
 
-    const tick = () => {
-      if (stopped || !isAuthenticated()) return;
-      void runAutoDispatchTick(qc);
-    };
-
-    const first = window.setTimeout(tick, 20_000);
-    const every = window.setInterval(tick, 60_000);
     const channel = supabase
       .channel("lims-dispatch-notify")
       .on(
@@ -35,8 +26,6 @@ export function useAutoDispatchAllApproved() {
 
     return () => {
       stopped = true;
-      window.clearTimeout(first);
-      window.clearInterval(every);
       void supabase.removeChannel(channel);
     };
   }, [qc]);

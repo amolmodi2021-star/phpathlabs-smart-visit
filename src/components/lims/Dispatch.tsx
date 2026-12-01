@@ -35,7 +35,7 @@ import {
 import { shortIdsKey } from "@/lib/queryKeys";
 import { useNewArrivalsBadge } from "@/hooks/useNewArrivalsBadge";
 import NewBadge from "./NewBadge";
-import { openReportForManualWhatsApp, queueApprovedReportWhatsApp, tryQueueCachedReportWhatsApp } from "@/lib/dispatchReportWhatsApp";
+import { openReportForManualWhatsApp, queueApprovedReportWhatsApp, queueApprovedReportWhatsAppInFrame, tryQueueCachedReportWhatsApp } from "@/lib/dispatchReportWhatsApp";
 import { registrationHasUnsentApprovedTests } from "@/lib/autoDispatchAllApproved";
 import {
   applyDispatchSent,
@@ -347,6 +347,8 @@ const Dispatch = () => {
     () => restoredUiRef.current?.selectedPatientId ?? null,
   );
   const [actionKey, setActionKey] = useState<string | null>(null);
+  const [sendAllProgress, setSendAllProgress] = useState<{ current: number; total: number } | null>(null);
+  const sendAllRunning = useRef(false);
   const [viewSnipImages, setViewSnipImages] = useState<string[] | null>(null);
   const [reportSelectEntry, setReportSelectEntry] = useState<DispatchEntry | null>(null);
   const [selectedTestIds, setSelectedTestIds] = useState<Set<string>>(new Set());
@@ -725,18 +727,26 @@ const Dispatch = () => {
     [],
   );
 
-  const markAsDispatched = async (entry: DispatchEntry) => {
+  const markAsDispatched = async (
+    entry: DispatchEntry,
+    opts?: { batch?: boolean },
+  ): Promise<"sent" | "skip" | "fail"> => {
+    const batch = !!opts?.batch;
     const reg = entry.registration;
+    if (sendAllRunning.current && !batch) {
+      toast.message("Send all is still sending reports.");
+      return "skip";
+    }
     if (isPaymentBlocked(reg)) {
-      setDueBlockEntry(entry);
-      return;
+      if (!batch) setDueBlockEntry(entry);
+      return "skip";
     }
     const stillUnsent = await registrationHasUnsentApprovedTests(reg.id);
     if (!stillUnsent) {
-      toast.message("This report was already sent. Refreshing the list.");
+      if (!batch) toast.message("This report was already sent. Refreshing the list.");
       applyDispatchSent(qc, reg.id, true);
       void supabase.from("lims_dispatch_notify" as any).insert({ registration_id: reg.id, fully_sent: true });
-      return;
+      return "skip";
     }
     const claim = await (supabase as any).rpc("lims_claim_dispatch_send", {
       p_registration_id: reg.id,
@@ -744,9 +754,9 @@ const Dispatch = () => {
       p_actor: getCurrentUserName() || "staff",
     });
     if (!claim.error && claim.data === false) {
-      toast.message("This report is already being sent. Refreshing the list.");
+      if (!batch) toast.message("This report is already being sent. Refreshing the list.");
       applyDispatchSent(qc, reg.id, false);
-      return;
+      return "skip";
     }
     const claimedSend = !claim.error && claim.data === true;
     let finishedClaim = false;
@@ -762,21 +772,21 @@ const Dispatch = () => {
     const phone = String(reg.mobile_number || "").replace(/\D/g, "").slice(-10);
     if (phone.length !== 10) {
       releaseClaim(false);
-      toast.error("No valid mobile number — cannot dispatch via WhatsApp");
-      return;
+      if (!batch) toast.error("No valid mobile number — cannot dispatch via WhatsApp");
+      return "skip";
     }
 
     const reportable = entry.tests.filter((t) => t.status === "approved" || t.status === "dispatched");
     const testIds = reportable.map((t) => t.testId);
     if (testIds.length === 0) {
       releaseClaim(false);
-      toast.error("No reports available to dispatch");
-      return;
+      if (!batch) toast.error("No reports available to dispatch");
+      return "skip";
     }
 
-    setActionKey(`${reg.id}||dispatch`);
+    if (!batch) setActionKey(`${reg.id}||dispatch`);
     try {
-      toast.message("Queuing report PDF for WhatsApp…");
+      if (!batch) toast.message("Queuing report PDF for WhatsApp…");
       // approved_reports.test_results ← create/backfill from live approved rows
       await startApprovedSnapshotHeal(reg.id);
       const pendingNames = entry.tests
@@ -790,7 +800,7 @@ const Dispatch = () => {
         invoiceNumber: (reg as any).invoice_number,
         pendingReportNames: pendingNames,
       });
-      const queued = cached ?? await queueApprovedReportWhatsApp({
+      const queued = cached ?? await (batch ? queueApprovedReportWhatsAppInFrame : queueApprovedReportWhatsApp)({
         registrationId: reg.id,
         testIds,
         pendingReportNames: pendingNames,
@@ -875,17 +885,71 @@ const Dispatch = () => {
       } catch (reviewErr) {
         console.warn("google review queue skipped", reviewErr);
       }
-      toast.success(`Dispatched & queued WhatsApp for ${patientDisplayName(reg)}`, {
-        description: (cached?.fromCache
-          ? `Sent instantly from cache → ${phone}`
-          : `Report PDF sending to ${phone} via WhatsApp Console`) + reviewNote,
-      });
+      if (!batch) {
+        toast.success(`Dispatched & queued WhatsApp for ${patientDisplayName(reg)}`, {
+          description: (cached?.fromCache
+            ? `Sent instantly from cache → ${phone}`
+            : `Report PDF sending to ${phone} via WhatsApp Console`) + reviewNote,
+        });
+      }
+      return "sent";
     } catch (err: any) {
       releaseClaim(false);
-      toast.error(err.message || "Dispatch failed");
+      if (!batch) toast.error(err.message || "Dispatch failed");
+      else toast.error(`${patientDisplayName(reg)}: ${err.message || "Dispatch failed"}`);
+      return "fail";
     } finally {
-      setActionKey(null);
+      if (!batch) setActionKey(null);
     }
+  };
+
+  const loadDispatchEntry = async (registrationId: string): Promise<DispatchEntry | null> => {
+    const regSelect = "id, invoice_number, patient_name, title, mobile_number, umr_number, status, is_stat, tests, cancelled_tests, repeat_tests, visit_type, gender, dob, age_text, created_at, updated_at, bill_cancelled, registered_by, due_amount, pickup_point_id, home_visit_charges, hv_charge_only, paid_amount, final_amount, payments, gross_amount, discount_amount, net_amount, completing_phlebo_name, address, doctor_name, email, channel_id";
+    const [{ data: reg }, { data: results }, { data: tubes }, { data: snips }] = await Promise.all([
+      supabase.from("patient_registrations").select(regSelect).eq("id", registrationId).maybeSingle(),
+      supabase.from("patient_results").select(PATIENT_RESULTS_SELECT_DISPATCH).eq("registration_id", registrationId),
+      supabase.from("sample_tubes").select("id, registration_id, test_ids, collected_at, accepted_at, status, collected_by, accepted_by").eq("registration_id", registrationId),
+      supabase.from("outsourced_test_snips").select("id, registration_id, test_id, outsourced_parameter_ids, outsource_status, outsourced_lab_name, result_mode, snip_image_urls, composed_pdf_url, updated_at, sent_at, entered_at, entered_by, verified_at, verified_by, approved_at, approved_by, dispatched_at, dispatched_by").eq("registration_id", registrationId),
+    ]);
+    if (!reg) return null;
+    return buildFullDispatchEntry(reg, results || [], tubes || [], snips || [], testsMap);
+  };
+
+  const sendAllApproved = async () => {
+    if (sendAllRunning.current) return;
+    const ids = filteredDispatchIds.filter((id) => !isDispatchRowHidden(id, "all_approved"));
+    if (ids.length === 0) return;
+    sendAllRunning.current = true;
+    let sent = 0;
+    let skipped = 0;
+    let failed = 0;
+    setSendAllProgress({ current: 1, total: ids.length });
+    try {
+      for (let i = 0; i < ids.length; i++) {
+        setSendAllProgress({ current: i + 1, total: ids.length });
+        const entry = await loadDispatchEntry(ids[i]);
+        if (!entry || entry.hvChargeOnly || entry.approvedCount === 0) {
+          skipped += 1;
+          continue;
+        }
+        const result = await markAsDispatched(entry, { batch: true });
+        if (result === "sent") sent += 1;
+        else if (result === "fail") failed += 1;
+        else skipped += 1;
+        if (result === "sent" && i < ids.length - 1) {
+          await new Promise((resolve) => window.setTimeout(resolve, 2000));
+        }
+      }
+    } finally {
+      sendAllRunning.current = false;
+      setSendAllProgress(null);
+    }
+    const parts = [`Sent ${sent}`];
+    if (skipped) parts.push(`skipped ${skipped}`);
+    if (failed) parts.push(`failed ${failed}`);
+    toast.success(`Send all finished — ${parts.join(", ")}`, {
+      description: "Collect later and not-collected tests were left out of each report.",
+    });
   };
 
   const openSendToDialog = (entry: DispatchEntry) => {
@@ -1157,6 +1221,27 @@ const Dispatch = () => {
           >
             All Approved
           </Button>
+          {listMode === "all_approved" && filteredDispatchIds.some((id) => !isDispatchRowHidden(id, "all_approved")) && (
+            <Button
+              type="button"
+              size="sm"
+              className="h-7 text-xs px-2.5 gap-1"
+              disabled={!!sendAllProgress}
+              onClick={() => void sendAllApproved()}
+            >
+              {sendAllProgress ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  Sending {sendAllProgress.current} of {sendAllProgress.total}
+                </>
+              ) : (
+                <>
+                  <Send className="h-3.5 w-3.5" />
+                  Send all
+                </>
+              )}
+            </Button>
+          )}
           <Button
             type="button"
             size="sm"
@@ -1208,7 +1293,7 @@ const Dispatch = () => {
           : listMode === "pending_dispatch"
             ? "Pending — at least one test not yet dispatched (any status). Includes due bills."
             : listMode === "all_approved"
-              ? "All Approved — every active test is approved or already dispatched, with at least one still approved to dispatch. Includes due bills."
+              ? "All Approved — every collected test is approved or already dispatched, with at least one still to send. Tests not collected yet, including collect later, are left out of the report. Includes due bills."
               : "Partially Approved — at least one approved (not dispatched) test, and other tests still incomplete. Includes due bills."}
       </p>
 

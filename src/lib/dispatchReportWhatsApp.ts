@@ -160,3 +160,56 @@ export function queueApprovedReportWhatsApp(opts: {
     window.addEventListener("message", onMsg);
   });
 }
+
+/** Build the report PDF in a hidden frame so a batch can send one report after another. */
+export function queueApprovedReportWhatsAppInFrame(opts: {
+  registrationId: string;
+  testIds: string[];
+  pendingReportNames?: string[];
+  phone?: string;
+  timeoutMs?: number;
+}): Promise<{ ok: boolean; error?: string }> {
+  const tests = opts.testIds.filter(Boolean).join(",");
+  if (!opts.registrationId || !tests) {
+    return Promise.resolve({ ok: false, error: "No approved tests to send" });
+  }
+  const pending = (opts.pendingReportNames || []).map((n) => String(n || "").trim()).filter(Boolean);
+  const pendingQ = `&pendingReports=${encodeURIComponent(pending.join(", "))}`;
+  const phoneRaw = String(opts.phone || "").replace(/\D/g, "").slice(-10);
+  const phoneQ = phoneRaw.length === 10 ? `&waPhone=${encodeURIComponent(phoneRaw)}` : "";
+  const url =
+    `/lims/report/${opts.registrationId}?tests=${encodeURIComponent(tests)}&queueWa=1${pendingQ}${phoneQ}`;
+
+  return new Promise((resolve) => {
+    const iframe = document.createElement("iframe");
+    iframe.setAttribute("aria-hidden", "true");
+    iframe.style.cssText =
+      "position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;left:-10000px;top:0;border:0";
+    let settled = false;
+    const finish = (result: { ok: boolean; error?: string }) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      window.removeEventListener("message", onMsg);
+      iframe.remove();
+      resolve(result);
+    };
+    const onMsg = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data;
+      if (!data || data.type !== "lims-report-wa-queue") return;
+      if (data.registrationId !== opts.registrationId) return;
+      finish({
+        ok: !!data.ok,
+        error: data.ok ? undefined : String(data.error || "Failed to queue report WhatsApp"),
+      });
+    };
+    const timer = window.setTimeout(
+      () => finish({ ok: false, error: "Timed out generating report PDF for WhatsApp" }),
+      opts.timeoutMs ?? 240_000,
+    );
+    window.addEventListener("message", onMsg);
+    iframe.src = url;
+    document.body.appendChild(iframe);
+  });
+}
