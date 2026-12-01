@@ -350,17 +350,10 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                 onUseName(patient.displayName);
               }}
             >
-              {isNamedOnlyPatient(patient.umr) ? (
-                <>
-                  <span className="block text-sm font-medium">{patient.displayName}</span>
-                  <span className="block text-xs text-muted-foreground">From an earlier estimate</span>
-                </>
-              ) : (
-                <>
-                  <span className="block text-sm font-medium">{patient.umr}</span>
-                  <span className="block text-xs text-muted-foreground">{patient.displayName}</span>
-                </>
-              )}
+              <span className="block text-sm font-semibold">{patient.displayName}</span>
+              <span className="block text-xs text-muted-foreground">
+                {isNamedOnlyPatient(patient.umr) ? "From an earlier estimate" : patient.umr}
+              </span>
             </button>
           ))}
         </div>
@@ -371,7 +364,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
           {selected && (
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium">{selected.displayName}</p>
+              <p className="truncate text-sm font-semibold">{selected.displayName}</p>
               {!isNamedOnlyPatient(selected.umr) && <p className="text-xs text-muted-foreground">{selected.umr}</p>}
               {(selectedFirst || selectedLast) && (
                 <p className="text-xs text-muted-foreground">First {dayLabel(selectedFirst)} · Last {dayLabel(selectedLast)}</p>
