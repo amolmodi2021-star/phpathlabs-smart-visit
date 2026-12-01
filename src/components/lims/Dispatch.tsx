@@ -741,10 +741,36 @@ const Dispatch = () => {
       if (!batch) setDueBlockEntry(entry);
       return "skip";
     }
+    const blockBecauseStale = async (kind: "sent" | "inflight" | "unknown") => {
+      let refreshed = false;
+      try {
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: ["dispatch_filtered_ids"] }),
+          qc.invalidateQueries({ queryKey: ["dispatch_regs"] }),
+          qc.invalidateQueries({ queryKey: ["dispatch_detail_results", reg.id] }),
+          qc.invalidateQueries({ queryKey: ["dispatch_detail_snips", reg.id] }),
+        ]);
+        refreshed = true;
+      } catch {
+        refreshed = false;
+      }
+      if (kind === "sent") applyDispatchSent(qc, reg.id, true);
+      else if (kind === "inflight") applyDispatchSent(qc, reg.id, false);
+      const lead =
+        kind === "sent"
+          ? "This report was already sent."
+          : kind === "inflight"
+            ? "This report is already being sent from another screen."
+            : "Could not confirm this report's status.";
+      const follow = refreshed
+        ? "The list has been refreshed."
+        : "Please refresh the screen and try again.";
+      toast.message(`${lead} ${follow}`);
+    };
+
     const stillUnsent = await registrationHasUnsentApprovedTests(reg.id);
     if (!stillUnsent) {
-      if (!batch) toast.message("This report was already sent. Refreshing the list.");
-      applyDispatchSent(qc, reg.id, true);
+      await blockBecauseStale("sent");
       void supabase.from("lims_dispatch_notify" as any).insert({ registration_id: reg.id, fully_sent: true });
       return "skip";
     }
@@ -753,9 +779,13 @@ const Dispatch = () => {
       p_ready_since: new Date().toISOString(),
       p_actor: getCurrentUserName() || "staff",
     });
-    if (!claim.error && claim.data === false) {
-      if (!batch) toast.message("This report is already being sent. Refreshing the list.");
-      applyDispatchSent(qc, reg.id, false);
+    if (claim.error) {
+      await blockBecauseStale("unknown");
+      return "skip";
+    }
+    if (claim.data !== true) {
+      const stillThere = await registrationHasUnsentApprovedTests(reg.id);
+      await blockBecauseStale(stillThere ? "inflight" : "sent");
       return "skip";
     }
     const claimedSend = !claim.error && claim.data === true;
@@ -808,7 +838,6 @@ const Dispatch = () => {
       if (!queued.ok) {
         throw new Error(queued.error || "Failed to queue report WhatsApp");
       }
-      releaseClaim(true);
       const fullySent = !entry.tests.some((t) => t.status !== "approved" && t.status !== "dispatched");
       applyDispatchSent(qc, reg.id, fullySent);
       void supabase.from("lims_dispatch_notify" as any).insert({
@@ -832,6 +861,7 @@ const Dispatch = () => {
       if (!stillPending) {
         await supabase.from("patient_registrations").update({ status: "dispatched" } as any).eq("id", reg.id);
       }
+      releaseClaim(true);
 
       // Flip Approved → Dispatched in the open detail panel immediately (before refetch).
       const dispatchedTestIds = new Set(testIds);
