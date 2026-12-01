@@ -122,6 +122,12 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     return () => clearTimeout(timer);
   }, [mobile10]);
 
+  const mobileQuery = useQuery({
+    queryKey: ["estimate_return_mobile", readyMobile],
+    enabled: readyMobile.length === 10,
+    queryFn: async () => summarizeMobileRegistrations(await fetchRegistrationsForMobile(readyMobile)),
+  });
+
   useEffect(() => {
     setListOpen(false);
     setSelectedUmr("");
@@ -133,12 +139,6 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
   useEffect(() => {
     if (!selectedUmr && (mobileQuery.data?.patients.length || 0) > 0) setListOpen(true);
   }, [mobileQuery.data, selectedUmr]);
-
-  const mobileQuery = useQuery({
-    queryKey: ["estimate_return_mobile", readyMobile],
-    enabled: readyMobile.length === 10,
-    queryFn: async () => summarizeMobileRegistrations(await fetchRegistrationsForMobile(readyMobile)),
-  });
 
   const historyQuery = useQuery({
     queryKey: ["estimate_return_umr", selectedUmr],
