@@ -47,6 +47,13 @@ export type LastAbnormalRow = {
   flag: string;
 };
 
+export type PackageMember = {
+  testId: string;
+  testName: string;
+  everAbnormal: boolean;
+  abnormalThisVisit: boolean;
+};
+
 export type LifetimeTest = {
   key: string;
   testId: string;
@@ -54,13 +61,27 @@ export type LifetimeTest = {
   timesBooked: number;
   lastBookedOn: string;
   everAbnormal: boolean;
+  isPackage: boolean;
+  includedTests: PackageMember[];
 };
 
 export type VisitTests = {
   registrationId: string;
   registeredOn: string;
   invoice: string;
-  tests: { key: string; testId: string; testName: string; abnormalThisVisit: boolean }[];
+  tests: {
+    key: string;
+    testId: string;
+    testName: string;
+    abnormalThisVisit: boolean;
+    isPackage: boolean;
+    includedTests: PackageMember[];
+  }[];
+};
+
+export type PackageContents = {
+  packageId: string;
+  tests: { testId: string; testName: string }[];
 };
 
 export type UmrReturnHistory = {
@@ -305,6 +326,8 @@ export function buildUmrReturnHistory(
           timesBooked: 0,
           lastBookedOn: row.created_at,
           everAbnormal,
+          isPackage: false,
+          includedTests: [],
         };
         tests.set(line.testId, item);
       }
@@ -312,7 +335,14 @@ export function buildUmrReturnHistory(
       item.testName = line.testName;
       item.lastBookedOn = row.created_at;
       item.everAbnormal = everAbnormal;
-      visitTests.push({ key: line.testId, testId: line.testId, testName: line.testName, abnormalThisVisit });
+      visitTests.push({
+        key: line.testId,
+        testId: line.testId,
+        testName: line.testName,
+        abnormalThisVisit,
+        isPackage: false,
+        includedTests: [],
+      });
     }
     visits.push({
       registrationId: row.id,
@@ -328,6 +358,70 @@ export function buildUmrReturnHistory(
   });
 
   return { tests: lifetime, visits };
+}
+
+function abnormalSets(abnormalVisits: Iterable<AbnormalVisit>) {
+  const onVisit = new Set<string>();
+  const abnormalTests = new Set<string>();
+  for (const hit of abnormalVisits) {
+    const registrationId = String(hit.registrationId || "").trim();
+    const testId = String(hit.testId || "").trim();
+    if (!registrationId || !testId) continue;
+    onVisit.add(`${registrationId}|${testId}`);
+    abnormalTests.add(testId);
+  }
+  return { onVisit, abnormalTests };
+}
+
+/** Put each booked package's tests under that package, and highlight a test that was abnormal. */
+export function attachPackageContents(
+  history: UmrReturnHistory,
+  packages: PackageContents[],
+  abnormalVisits: Iterable<AbnormalVisit>,
+): UmrReturnHistory {
+  const byId = new Map(packages.map((pkg) => [pkg.packageId, pkg.tests]));
+  if (byId.size === 0) return history;
+  const { onVisit, abnormalTests } = abnormalSets(abnormalVisits);
+
+  const tests = history.tests.map((test) => {
+    if (!byId.has(test.testId)) return test;
+    const includedTests = (byId.get(test.testId) || []).map((member) => ({
+      testId: member.testId,
+      testName: member.testName,
+      everAbnormal: abnormalTests.has(member.testId),
+      abnormalThisVisit: false,
+    }));
+    return {
+      ...test,
+      isPackage: true,
+      includedTests,
+      everAbnormal: test.everAbnormal || includedTests.some((member) => member.everAbnormal),
+    };
+  }).sort((a, b) => {
+    if (a.everAbnormal !== b.everAbnormal) return a.everAbnormal ? -1 : 1;
+    return timeOf(b.lastBookedOn) - timeOf(a.lastBookedOn);
+  });
+
+  const visits = history.visits.map((visit) => ({
+    ...visit,
+    tests: visit.tests.map((test) => {
+      if (!byId.has(test.testId)) return test;
+      const includedTests = (byId.get(test.testId) || []).map((member) => ({
+        testId: member.testId,
+        testName: member.testName,
+        everAbnormal: abnormalTests.has(member.testId),
+        abnormalThisVisit: onVisit.has(`${visit.registrationId}|${member.testId}`),
+      }));
+      return {
+        ...test,
+        isPackage: true,
+        includedTests,
+        abnormalThisVisit: test.abnormalThisVisit || includedTests.some((member) => member.abnormalThisVisit),
+      };
+    }),
+  }));
+
+  return { tests, visits };
 }
 
 export async function fetchRegistrationsForMobile(mobile10: string): Promise<RegistrationHistoryRow[]> {
@@ -381,6 +475,75 @@ export async function fetchAbnormalVisits(umr: string): Promise<AbnormalVisit[]>
     registrationId: String(row.registration_id || "").trim(),
     testId: String(row.test_id || "").trim(),
   })).filter((row: AbnormalVisit) => row.registrationId && row.testId);
+}
+
+function leafTestName(row: { display_name?: string | null; test_name?: string | null } | null | undefined): string {
+  return String(row?.display_name || row?.test_name || "").trim();
+}
+
+/** Tests currently included in the health check-up packages among these booked ids. */
+export async function fetchPackageContents(testIds: string[]): Promise<PackageContents[]> {
+  const ids = [...new Set(testIds.map((id) => id.trim()).filter(Boolean))];
+  if (ids.length === 0) return [];
+  const { supabase } = await import("@/integrations/supabase/client");
+  const { data: pkgs, error } = await supabase.from("health_checkups").select("id").in("id", ids);
+  if (error) throw new Error(error.message);
+  const packageIds = (pkgs || []).map((pkg) => pkg.id).filter(Boolean);
+  if (packageIds.length === 0) return [];
+
+  const [testsRes, profilesRes] = await Promise.all([
+    supabase
+      .from("health_checkup_tests")
+      .select("health_checkup_id, test_id, display_order, tests(test_name, display_name)")
+      .in("health_checkup_id", packageIds),
+    supabase
+      .from("health_checkup_profiles")
+      .select("health_checkup_id, profile_id, display_order")
+      .in("health_checkup_id", packageIds),
+  ]);
+  if (testsRes.error) throw new Error(testsRes.error.message);
+  if (profilesRes.error) throw new Error(profilesRes.error.message);
+
+  const profileIds = [...new Set((profilesRes.data || []).map((row) => row.profile_id).filter(Boolean))];
+  let profileTests: Array<{ profile_id: string; test_id: string; display_order?: number; tests?: { test_name?: string | null; display_name?: string | null } | null }> = [];
+  if (profileIds.length > 0) {
+    const { data, error: profileError } = await supabase
+      .from("billing_profile_tests")
+      .select("profile_id, test_id, display_order, tests(test_name, display_name)")
+      .in("profile_id", profileIds);
+    if (profileError) throw new Error(profileError.message);
+    profileTests = (data || []) as typeof profileTests;
+  }
+
+  const direct = testsRes.data || [];
+  const profiles = profilesRes.data || [];
+  return packageIds.map((packageId) => {
+    const ordered: { testId: string; testName: string }[] = [];
+    const seen = new Set<string>();
+    const add = (testId: string | null | undefined, name: string) => {
+      const id = String(testId || "").trim();
+      if (!id || !name || seen.has(id)) return;
+      seen.add(id);
+      ordered.push({ testId: id, testName: name });
+    };
+    direct
+      .filter((row) => row.health_checkup_id === packageId)
+      .slice()
+      .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0))
+      .forEach((row) => add(row.test_id, leafTestName(row.tests as { test_name?: string | null; display_name?: string | null } | null)));
+    profiles
+      .filter((row) => row.health_checkup_id === packageId)
+      .slice()
+      .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0))
+      .forEach((profile) => {
+        profileTests
+          .filter((row) => row.profile_id === profile.profile_id)
+          .slice()
+          .sort((a, b) => Number(a.display_order || 0) - Number(b.display_order || 0))
+          .forEach((row) => add(row.test_id, leafTestName(row.tests)));
+      });
+    return { packageId, tests: ordered };
+  });
 }
 
 function mapAbnormalRow(row: {

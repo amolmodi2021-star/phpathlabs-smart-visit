@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { buildUmrReturnHistory, pickLastAbnormal, pickVisitAbnormal, summarizeMobileRegistrations, type RegistrationHistoryRow } from "@/lib/estimateReturnHistory";
+import { attachPackageContents, buildUmrReturnHistory, pickLastAbnormal, pickVisitAbnormal, summarizeMobileRegistrations, type RegistrationHistoryRow } from "@/lib/estimateReturnHistory";
 
 function reg(partial: Partial<RegistrationHistoryRow> & Pick<RegistrationHistoryRow, "id" | "created_at">): RegistrationHistoryRow {
   return { bill_cancelled: false, ...partial };
@@ -51,6 +51,39 @@ describe("estimate return history", () => {
     expect(history.visits[1].tests.map((test) => test.testName)).toEqual(["SGPT"]);
     expect(history.visits[1].tests[0].abnormalThisVisit).toBe(false);
     expect(history.visits[2].tests[0].abnormalThisVisit).toBe(false);
+  });
+
+  it("lists a package's tests under the package name and highlights only the abnormal ones", () => {
+    const history = attachPackageContents(
+      buildUmrReturnHistory(
+        [
+          reg({
+            id: "a",
+            created_at: "2026-01-01T04:30:00.000Z",
+            tests: [{ test_id: "sehat", test_name: "SEHAT 1" }],
+          }),
+          reg({
+            id: "b",
+            created_at: "2026-06-01T04:30:00.000Z",
+            tests: [{ test_id: "sehat", test_name: "SEHAT 1" }, { test_id: "cbc", test_name: "CBC" }],
+          }),
+        ],
+        [{ registrationId: "a", testId: "sgpt" }],
+      ),
+      [{ packageId: "sehat", tests: [{ testId: "cbc", testName: "CBC" }, { testId: "sgpt", testName: "SGPT" }] }],
+      [{ registrationId: "a", testId: "sgpt" }],
+    );
+
+    const sehat = history.tests.find((test) => test.testId === "sehat");
+    expect(sehat?.isPackage).toBe(true);
+    expect(sehat?.everAbnormal).toBe(true);
+    expect(sehat?.includedTests.map((test) => [test.testName, test.everAbnormal])).toEqual([
+      ["CBC", false],
+      ["SGPT", true],
+    ]);
+    expect(history.visits[0].tests[0].includedTests[1].abnormalThisVisit).toBe(true);
+    expect(history.visits[1].tests[0].abnormalThisVisit).toBe(false);
+    expect(history.visits[1].tests[1].isPackage).toBe(false);
   });
 
   it("keeps only the abnormal parameters from the latest abnormal visit", () => {

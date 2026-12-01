@@ -5,14 +5,18 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { mobileLast10 } from "@/lib/knownAddresses";
 import {
+  attachPackageContents,
   buildUmrReturnHistory,
   fetchAbnormalVisits,
   fetchLastAbnormal,
+  fetchPackageContents,
   fetchVisitAbnormal,
   fetchRegistrationsForMobile,
   fetchUmrRegistrations,
   summarizeMobileRegistrations,
   type LastAbnormalRow,
+  type LifetimeTest,
+  type PackageMember,
 } from "@/lib/estimateReturnHistory";
 
 type CatalogTest = { id: string; test_name?: string };
@@ -117,7 +121,9 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
         fetchUmrRegistrations(selectedUmr),
         fetchAbnormalVisits(selectedUmr),
       ]);
-      return buildUmrReturnHistory(regs, abnormalVisits);
+      const history = buildUmrReturnHistory(regs, abnormalVisits);
+      const packages = await fetchPackageContents(history.tests.map((test) => test.testId));
+      return attachPackageContents(history, packages, abnormalVisits);
     },
   });
 
@@ -160,7 +166,7 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     setVisitIndex(index);
     setOpenTest((prev) => {
       if (!prev || prev.where !== "visit") return prev;
-      if (next?.tests.some((test) => test.key === prev.key)) return prev;
+      if (next?.tests.some((test) => test.key === prev.key || test.includedTests.some((child) => child.testId === prev.key))) return prev;
       return null;
     });
   };
@@ -193,17 +199,40 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
     return <ResultTable rows={resultQuery.data || []} empty={where === "visit" ? "No abnormal result on this visit" : "No abnormal result"} />;
   };
 
-  const renderLifetimeRow = (test: { key: string; testId: string; testName: string; lastBookedOn: string; timesBooked: number; everAbnormal: boolean }) => (
-    <div key={test.key} className={test.everAbnormal ? "bg-warning/10" : undefined}>
+  const renderIncluded = (members: PackageMember[], where: "visit" | "life") => (
+    members.length > 0 ? (
+      <div className="pb-1">
+        {members.map((member) => {
+          const abnormal = where === "visit" ? member.abnormalThisVisit : member.everAbnormal;
+          return (
+            <div key={member.testId} className={abnormal ? "bg-warning/10" : undefined}>
+              <button type="button" className="block w-full truncate py-0.5 pl-5 pr-2 text-left text-sm" onClick={() => toggleResults(member.testId, where)}>
+                {member.testName}
+              </button>
+              {renderHistory(member.testId, where)}
+            </div>
+          );
+        })}
+      </div>
+    ) : null
+  );
+
+  const renderLifetimeRow = (test: LifetimeTest) => (
+    <div key={test.key} className={!test.isPackage && test.everAbnormal ? "bg-warning/10" : undefined}>
       <div className="grid grid-cols-[minmax(0,1fr)_5.5rem_2.25rem_4.25rem] items-center gap-x-2 px-2 py-1.5">
-        <button type="button" className="truncate text-left text-sm" title={test.testName} onClick={() => toggleResults(test.key, "life")}>
-          {test.testName}
-        </button>
+        {test.isPackage ? (
+          <span className="truncate text-sm" title={test.testName}>{`(${test.testName})`}</span>
+        ) : (
+          <button type="button" className="truncate text-left text-sm" title={test.testName} onClick={() => toggleResults(test.key, "life")}>
+            {test.testName}
+          </button>
+        )}
         <span className="text-xs text-muted-foreground">{dayLabel(test.lastBookedOn)}</span>
         <span className="text-right text-xs tabular-nums text-muted-foreground">{test.timesBooked}×</span>
         {renderAdd(test.testId, test.testName)}
       </div>
-      {renderHistory(test.key, "life")}
+      {renderIncluded(test.includedTests, "life")}
+      {!test.isPackage && renderHistory(test.key, "life")}
     </div>
   );
 
@@ -285,14 +314,19 @@ export default function EstimateReturnPanel({ mobile, catalog, selectedIds, onAd
                 </Button>
               </div>
               {visit.tests.map((test) => (
-                <div key={test.key} className={`rounded-md border ${test.abnormalThisVisit ? "border-warning/50 bg-warning/10" : "bg-background"}`}>
+                <div key={test.key} className={`rounded-md border ${!test.isPackage && test.abnormalThisVisit ? "border-warning/50 bg-warning/10" : "bg-background"}`}>
                   <div className="flex items-start gap-2 px-2 py-1.5">
-                    <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => toggleResults(test.key, "visit")}>
-                      {test.testName}
-                    </button>
+                    {test.isPackage ? (
+                      <span className="min-w-0 flex-1 text-left text-sm">{`(${test.testName})`}</span>
+                    ) : (
+                      <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => toggleResults(test.key, "visit")}>
+                        {test.testName}
+                      </button>
+                    )}
                     {renderAdd(test.testId, test.testName)}
                   </div>
-                  {renderHistory(test.key, "visit")}
+                  {renderIncluded(test.includedTests, "visit")}
+                  {!test.isPackage && renderHistory(test.key, "visit")}
                 </div>
               ))}
             </div>
