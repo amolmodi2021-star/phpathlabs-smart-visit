@@ -1550,7 +1550,20 @@ const Dispatch = () => {
                             )}
                             Send to
                           </Button>
-                          <Button size="sm" className="gap-1" disabled={actionKey === `${selectedEntry.registration.id}||dispatch`} onClick={() => markAsDispatched(selectedEntry)}>
+                          <Button
+                            size="sm"
+                            className="gap-1"
+                            disabled={
+                              selectedEntry.approvedCount === 0 ||
+                              actionKey === `${selectedEntry.registration.id}||dispatch`
+                            }
+                            title={
+                              selectedEntry.approvedCount === 0
+                                ? "All available reports are already dispatched"
+                                : undefined
+                            }
+                            onClick={() => markAsDispatched(selectedEntry)}
+                          >
                             {actionKey === `${selectedEntry.registration.id}||dispatch` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Dispatch All
                           </Button>
                           <Button
