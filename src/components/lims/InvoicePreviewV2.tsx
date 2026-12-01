@@ -39,6 +39,8 @@ interface InvoicePreviewProps {
   onReady?: (invoiceNumber: string) => void;
   onQueueSettled?: (result: { ok: boolean; error?: string; invoiceNumber?: string }) => void;
   statusHint?: string;
+  /** Send the invoice image to this number instead of the number printed on the bill. Must be exactly 10 digits. */
+  whatsappPhone?: string;
 }
 
 /** A5 @ ~96dpi — one pixel sheet for screen / WA / print clone parity. */
@@ -268,6 +270,7 @@ const InvoicePreviewV2 = ({
   onReady,
   onQueueSettled,
   statusHint,
+  whatsappPhone,
 }: InvoicePreviewProps) => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -456,6 +459,11 @@ const InvoicePreviewV2 = ({
 
   const queueInvoiceViaWaApi = useCallback(async (opts?: { forceResend?: boolean }) => {
     const forceResend = !!opts?.forceResend;
+    const overrideDigits =
+      whatsappPhone == null || String(whatsappPhone).trim() === ""
+        ? null
+        : String(whatsappPhone).replace(/\D/g, "");
+    const sentPhone = overrideDigits ?? data?.mobile_number;
     const invoiceNo = String(data?.invoice_number || "");
     const patientLabel = patientDisplayName(data) || data?.patient_name || "patient";
     const settle = (ok: boolean, error?: string) => {
@@ -468,7 +476,12 @@ const InvoicePreviewV2 = ({
     if (invoiceNo && enqueueLockRef.current === invoiceNo) {
       return;
     }
-    if (!open || !invoiceNo || !data?.mobile_number) {
+    if (overrideDigits != null && overrideDigits.length !== 10) {
+      toast.error("Mobile number must be exactly 10 digits");
+      settle(false, "mobile length");
+      return;
+    }
+    if (!open || !invoiceNo || !sentPhone) {
       toast.error("Mobile number required to send on WhatsApp");
       settle(false, "mobile required");
       return;
@@ -558,13 +571,13 @@ const InvoicePreviewV2 = ({
         `Patient: ${patientLabel}\n` +
         `Amount: ₹${data.final_amount ?? activeFinalSafe(data)}`;
       const res = await enqueueInvoiceForWhatsAppConsole({
-        phone: data.mobile_number,
+        phone: sentPhone,
         patient_name: patientLabel,
         registration_id: data.id || null,
         invoice_number: invoiceNo,
         caption,
         blob,
-        forceResend,
+        forceResend: forceResend || overrideDigits != null,
       });
       if (!res.ok) {
         toast.error(res.error || "Failed to queue invoice for WhatsApp");
@@ -585,7 +598,7 @@ const InvoicePreviewV2 = ({
       host.remove();
       setWaSending(false);
     }
-  }, [open, data, brandReady, brand, isPickupInvoice, prepareCloneForCapture, onQueueSettled]);
+  }, [open, data, brandReady, brand, isPickupInvoice, prepareCloneForCapture, onQueueSettled, whatsappPhone]);
 
   // Parent-driven sequential queue (home-visit multi-patient). Bound to invoice #.
   useEffect(() => {
@@ -607,7 +620,12 @@ const InvoicePreviewV2 = ({
 
   // New registration: queue invoice to durable outbox once layout is ready.
   useEffect(() => {
-    if (!autoQueueWhatsApp || !open || !data?.invoice_number || !data?.mobile_number) return;
+    const overrideDigits =
+      whatsappPhone == null || String(whatsappPhone).trim() === ""
+        ? null
+        : String(whatsappPhone).replace(/\D/g, "");
+    if (!autoQueueWhatsApp || !open || !data?.invoice_number) return;
+    if (overrideDigits != null ? overrideDigits.length !== 10 : !data?.mobile_number) return;
     if (!packageNamesReady || !fontsReady || !brandReady) return;
     if (isPickupInvoice(data)) return;
     const invoiceNo = String(data.invoice_number);
@@ -618,7 +636,7 @@ const InvoicePreviewV2 = ({
       void queueInvoiceViaWaApi();
     }, 900);
     return () => clearTimeout(timer);
-  }, [autoQueueWhatsApp, open, data, data?.invoice_number, data?.mobile_number, queueInvoiceViaWaApi, isPickupInvoice, packageNamesReady, fontsReady, brandReady]);
+  }, [autoQueueWhatsApp, open, data, data?.invoice_number, data?.mobile_number, whatsappPhone, queueInvoiceViaWaApi, isPickupInvoice, packageNamesReady, fontsReady, brandReady]);
 
   const handlePrint = useCallback(async () => {
     const prepared = prepareCloneForCapture();

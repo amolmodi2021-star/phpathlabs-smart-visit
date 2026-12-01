@@ -354,6 +354,9 @@ const Dispatch = () => {
   const [invoiceReg, setInvoiceReg] = useState<any | null>(null);
   const [sendToEntry, setSendToEntry] = useState<DispatchEntry | null>(null);
   const [sendToPhone, setSendToPhone] = useState("");
+  const [sendBillReg, setSendBillReg] = useState<any | null>(null);
+  const [sendBillPhone, setSendBillPhone] = useState("");
+  const [billQueue, setBillQueue] = useState<{ reg: any; phone: string } | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search), 400);
@@ -1369,6 +1372,17 @@ const Dispatch = () => {
                           <Button size="sm" className="gap-1" disabled={actionKey === `${selectedEntry.registration.id}||dispatch`} onClick={() => markAsDispatched(selectedEntry)}>
                             {actionKey === `${selectedEntry.registration.id}||dispatch` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Dispatch All
                           </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="gap-1"
+                            onClick={() => {
+                              setSendBillPhone(String(selectedEntry.registration.mobile_number || "").replace(/\D/g, ""));
+                              setSendBillReg(selectedEntry.registration);
+                            }}
+                          >
+                            <Send className="h-4 w-4" /> Send Bill
+                          </Button>
                         </>
                       )}
                         </>
@@ -1489,6 +1503,16 @@ const Dispatch = () => {
         />
       )}
 
+      {billQueue && (
+        <InvoicePreview
+          data={billQueue.reg}
+          open
+          whatsappPhone={billQueue.phone}
+          autoQueueWhatsApp
+          onClose={() => setBillQueue(null)}
+        />
+      )}
+
       {/* Snip viewer dialog */}
       <Dialog open={!!viewSnipImages} onOpenChange={(open) => { if (!open) setViewSnipImages(null); }}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
@@ -1518,6 +1542,84 @@ const Dispatch = () => {
             <Button className="w-full" disabled={selectedTestIds.size === 0 || isPaymentBlocked(reportSelectEntry?.registration)} onClick={handleGenerateReport}>
               <Eye className="h-4 w-4 mr-1" /> Generate Report ({selectedTestIds.size} test{selectedTestIds.size !== 1 ? "s" : ""})
             </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!sendBillReg}
+        onOpenChange={(open) => {
+          if (!open) {
+            setSendBillReg(null);
+            setSendBillPhone("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Send bill to number</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            {sendBillReg && (
+              <p className="text-sm text-muted-foreground">
+                {patientDisplayName(sendBillReg)}
+                {sendBillReg.invoice_number ? ` · ${sendBillReg.invoice_number}` : ""}
+              </p>
+            )}
+            <div className="space-y-1.5">
+              <label htmlFor="dispatch-send-bill-phone" className="text-sm font-medium">
+                WhatsApp number
+              </label>
+              <Input
+                id="dispatch-send-bill-phone"
+                inputMode="numeric"
+                autoFocus
+                placeholder="10-digit mobile"
+                value={sendBillPhone}
+                onChange={(e) => setSendBillPhone(e.target.value.replace(/\D/g, ""))}
+                onKeyDown={(e) => {
+                  if (e.key !== "Enter" || !sendBillReg) return;
+                  e.preventDefault();
+                  const digits = sendBillPhone.replace(/\D/g, "");
+                  if (digits.length !== 10) return;
+                  setBillQueue({ reg: sendBillReg, phone: digits });
+                  setSendBillReg(null);
+                  setSendBillPhone("");
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                {sendBillPhone.replace(/\D/g, "").length === 10
+                  ? "Registered number is filled in. Edit it if the bill should go somewhere else."
+                  : "Enter exactly 10 digits."}
+              </p>
+            </div>
+            <div className="flex gap-2 justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setSendBillReg(null);
+                  setSendBillPhone("");
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                className="gap-1"
+                disabled={sendBillPhone.replace(/\D/g, "").length !== 10}
+                onClick={() => {
+                  const digits = sendBillPhone.replace(/\D/g, "");
+                  if (!sendBillReg || digits.length !== 10) return;
+                  setBillQueue({ reg: sendBillReg, phone: digits });
+                  setSendBillReg(null);
+                  setSendBillPhone("");
+                }}
+              >
+                <Phone className="h-4 w-4" />
+                Send
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
