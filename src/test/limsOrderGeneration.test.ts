@@ -1,12 +1,35 @@
 // @vitest-environment node
 import { describe, it, expect } from "vitest";
-import { buildOrderTestsForTube, sampleIdForTube } from "@/lib/limsOrderGeneration";
+import {
+  buildOrderTestsForTube,
+  mergeOrderTests,
+  sampleIdForTube,
+} from "@/lib/limsOrderGeneration";
 
 describe("limsOrderGeneration", () => {
   it("builds sample_id with suffix for fasting tubes", () => {
     expect(sampleIdForTube("2608110015", "-F")).toBe("2608110015-F");
     expect(sampleIdForTube("2608110015", "")).toBe("2608110015");
     expect(sampleIdForTube("2608110015", null)).toBe("2608110015");
+  });
+
+  it("merges new interface tests into an existing analyzer order without wiping statuses", () => {
+    const existing = [
+      { code: "PRM0064", name: "HbA1C", unit: "%", machine_id: "", status: "pending" },
+      { code: "PRM0063", name: "Haemoglobin", unit: "", machine_id: "Sysmex", status: "completed" },
+    ];
+    const incoming = [
+      { code: "PRM0063", name: "Haemoglobin", unit: "", machine_id: "Sysmex", status: "pending" as const },
+      { code: "PRM0154", name: "Vitamin B12", unit: "pg/mL", machine_id: "Indiko", status: "pending" as const },
+    ];
+    const { tests, added } = mergeOrderTests(existing, incoming);
+    expect(added).toBe(1);
+    expect(tests).toHaveLength(3);
+    expect(tests.find((t) => t.code === "PRM0063")?.status).toBe("completed");
+    expect(tests.find((t) => t.code === "PRM0154")).toMatchObject({
+      code: "PRM0154",
+      status: "pending",
+    });
   });
 
   it("includes only send_for_interface parameters", () => {
