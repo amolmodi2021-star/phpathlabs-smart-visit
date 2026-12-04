@@ -119,20 +119,59 @@ export async function loadInterfaceMapsForTests(testIds: string[]): Promise<{
   return { testsMap, testParamData };
 }
 
+export type CreateLimsOrdersResult = {
+  created: number;
+  updated: number;
+  sampleIds: string[];
+  skipped: number;
+  addedTests: number;
+};
+
+function orderTestKey(t: { code?: string; machine_id?: string }): string {
+  return `${String(t.code || "")}||${String(t.machine_id || "")}`;
+}
+
+/** Merge incoming analyzer tests into an existing order row without wiping result statuses. */
+export function mergeOrderTests(
+  existingTests: Array<Record<string, unknown>>,
+  incoming: LimsOrderTest[],
+): { tests: Array<Record<string, unknown>>; added: number } {
+  const merged = Array.isArray(existingTests) ? [...existingTests] : [];
+  const seen = new Set(
+    merged.map((t) => orderTestKey(t as { code?: string; machine_id?: string })),
+  );
+  let added = 0;
+  for (const t of incoming) {
+    const key = orderTestKey(t);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    merged.push({ ...t });
+    added += 1;
+  }
+  return { tests: merged, added };
+}
+
 /**
- * Insert lims_test_orders for accepted tubes. Fetches fresh master data so acceptance
- * does not depend on Sample Acceptance React Query caches.
+ * Insert or merge lims_test_orders for accepted tubes. Fetches fresh master data so
+ * acceptance does not depend on Sample Acceptance React Query caches.
  *
- * - Multiple tubes that share the same sample_id (e.g. no suffix) are merged into one order.
- * - If a pending/in_progress order already exists for that sample_id, skip insert
- *   (prevents double-accept duplicates that make analyzers see each test twice).
+ * - Multiple tubes that share the same sample_id (invoice sticker, no suffix) are
+ *   merged into one analyzer order.
+ * - If a pending/in_progress order already exists for that sample_id, append any
+ *   missing interface tests (PLAIN after EDTA, urine after chemistry, etc.).
+ * - Does not create a second order for the same sample_id while one is open.
  */
 export async function createLimsOrdersForAcceptedTubes(args: {
   invoiceNumber: string;
   patientName: string;
   cancelledTests?: unknown;
   tubes: TubeForOrder[];
-}): Promise<{ created: number; sampleIds: string[]; skipped: number }> {
+}): Promise<CreateLimsOrdersResult> {
+  const invoiceNumber = String(args.invoiceNumber || "").trim();
+  if (!invoiceNumber) {
+    throw new Error("Cannot create interface orders without invoice number");
+  }
+
   const allTestIds = args.tubes.flatMap((t) => t.test_ids || []);
   const { testsMap, testParamData } = await loadInterfaceMapsForTests(allTestIds);
   const cancelledIds = cancelledIdSet(args.cancelledTests);
@@ -148,11 +187,11 @@ export async function createLimsOrdersForAcceptedTubes(args: {
       cancelledIds,
     );
     if (orderTests.length === 0) continue;
-    const sampleId = sampleIdForTube(args.invoiceNumber, tube.suffix);
+    const sampleId = sampleIdForTube(invoiceNumber, tube.suffix);
     const existing = bySampleId.get(sampleId) || [];
-    const seen = new Set(existing.map((t) => `${t.code}||${t.machine_id}`));
+    const seen = new Set(existing.map((t) => orderTestKey(t)));
     for (const t of orderTests) {
-      const key = `${t.code}||${t.machine_id}`;
+      const key = orderTestKey(t);
       if (seen.has(key)) continue;
       seen.add(key);
       existing.push(t);
@@ -162,19 +201,44 @@ export async function createLimsOrdersForAcceptedTubes(args: {
 
   const sampleIds: string[] = [];
   let created = 0;
+  let updated = 0;
   let skipped = 0;
+  let addedTests = 0;
 
   for (const [sampleId, orderTests] of bySampleId) {
     if (orderTests.length === 0) continue;
 
     const { data: existingOrders, error: existingErr } = await supabase
       .from("lims_test_orders")
-      .select("id")
+      .select("id, tests, status")
       .eq("sample_id", sampleId)
-      .in("status", ["pending", "in_progress"])
-      .limit(1);
+      .order("created_at", { ascending: false })
+      .limit(10);
     if (existingErr) throw existingErr;
-    if (existingOrders && existingOrders.length > 0) {
+
+    const openOrder = (existingOrders || []).find(
+      (o: any) => o.status === "pending" || o.status === "in_progress",
+    ) as { id: string; tests: Array<Record<string, unknown>> | null } | undefined;
+
+    if (openOrder) {
+      const { tests: mergedTests, added } = mergeOrderTests(openOrder.tests || [], orderTests);
+      if (added === 0) {
+        skipped += 1;
+        continue;
+      }
+      const { error } = await supabase
+        .from("lims_test_orders")
+        .update({ tests: mergedTests })
+        .eq("id", openOrder.id);
+      if (error) throw error;
+      updated += 1;
+      addedTests += added;
+      sampleIds.push(sampleId);
+      continue;
+    }
+
+    // Do not open a second order when this sample_id already finished on the analyzer.
+    if ((existingOrders || []).some((o: any) => o.status === "completed")) {
       skipped += 1;
       continue;
     }
@@ -187,8 +251,9 @@ export async function createLimsOrdersForAcceptedTubes(args: {
     });
     if (error) throw error;
     created += 1;
+    addedTests += orderTests.length;
     sampleIds.push(sampleId);
   }
 
-  return { created, sampleIds, skipped };
+  return { created, updated, sampleIds, skipped, addedTests };
 }

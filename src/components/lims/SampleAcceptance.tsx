@@ -459,12 +459,21 @@ const SampleAcceptance = () => {
           toast.message("Samples already accepted — no new analyzer orders created");
         }
       } else {
-        const n = orderResult?.created ?? 0;
-        toast.success(
-          n > 0
-            ? `${tubeIds.length} sample(s) accepted — ${n} LIMS order(s) generated`
-            : `${tubeIds.length} sample(s) accepted (no interface orders — check send_for_interface flags)`,
-        );
+        const created = orderResult?.created ?? 0;
+        const updated = orderResult?.updated ?? 0;
+        const added = orderResult?.addedTests ?? 0;
+        if (created > 0 || updated > 0) {
+          toast.success(
+            updated > 0 && created === 0
+              ? `${tubeIds.length} sample(s) accepted — added ${added} test(s) to interface order`
+              : `${tubeIds.length} sample(s) accepted — ${created} LIMS order(s) generated` +
+                  (updated > 0 ? `, ${updated} updated` : ""),
+          );
+        } else {
+          toast.success(
+            `${tubeIds.length} sample(s) accepted (no interface orders — check send_for_interface flags)`,
+          );
+        }
       }
       setSelectedTubes(new Set());
       await propagateRegistrationChange(qc, reg.id, ["sample_acceptance", "results", "sample_collection"], { skipRecalc: true });
