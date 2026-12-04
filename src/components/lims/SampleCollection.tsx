@@ -28,6 +28,7 @@ import { shortIdsKey } from "@/lib/queryKeys";
 
 import { buildSampleTubeGroups, TubeGroupingItem } from "@/lib/sampleTubeGrouping";
 import { prepareTubesForCollectionVisit } from "@/lib/sampleTubeSplit";
+import { ensureRegistrationSampleTubes } from "@/lib/ensureRegistrationSampleTubes";
 import { enqueuePendingSampleCollectionReminder, getPendingSampleReminderEligibility, loadPendingSampleReminderTemplate, PENDING_SAMPLE_REMINDER_MAX_SENDS } from "@/lib/pendingSampleReminder";
 import { formatAgeGender } from "@/lib/ageGender";
 import { useNewArrivalsBadge } from "@/hooks/useNewArrivalsBadge";
@@ -330,7 +331,7 @@ const SampleCollection = () => {
 
   const { data: searchMatchedIds, isFetching: searchingIds } = useQuery({
     queryKey: ["sample_collection_search", activeTab, appliedSearch, shortIdsKey(activeCandidateIds, "sc")],
-    enabled: tabActive && !!appliedSearch && activeCandidateIds.length > 0,
+    enabled: tabActive && !!appliedSearch,
     queryFn: async () => {
       const matched = new Set<string>();
       const chunkSize = 100;
@@ -347,7 +348,45 @@ const SampleCollection = () => {
         if (error) throw error;
         (data || []).forEach((r: any) => matched.add(r.id as string));
       }
-      return activeCandidateIds.filter((id) => matched.has(id));
+
+      // Global invoice/name search finds bills missing from the tube index (no sample_tubes row).
+      const { data: globalHits, error: globalErr } = await supabase
+        .from("patient_registrations")
+        .select("id")
+        .eq("bill_cancelled", false)
+        .neq("status", "cancelled")
+        .or(
+          `patient_name.ilike.%${appliedSearch}%,mobile_number.ilike.%${appliedSearch}%,invoice_number.ilike.%${appliedSearch}%`
+        )
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (globalErr) throw globalErr;
+
+      const candidateSet = new Set(activeCandidateIds);
+      const healedOrphans: string[] = [];
+      let healedAny = false;
+      for (const row of globalHits || []) {
+        const id = (row as any).id as string;
+        if (!id || matched.has(id) || candidateSet.has(id)) continue;
+        try {
+          const heal = await ensureRegistrationSampleTubes(id);
+          if (heal.inserted > 0) {
+            healedAny = true;
+            healedOrphans.push(id);
+            matched.add(id);
+          }
+        } catch (e) {
+          console.warn("Could not heal missing sample tubes during search:", e);
+        }
+      }
+      if (healedAny) {
+        await qc.invalidateQueries({ queryKey: ["sample_tubes_collection"] });
+      }
+
+      return [
+        ...activeCandidateIds.filter((id) => matched.has(id)),
+        ...healedOrphans.filter((id) => !candidateSet.has(id)),
+      ];
     },
     staleTime: 120_000,
   });
@@ -430,6 +469,16 @@ const SampleCollection = () => {
   // Only touches PENDING tubes — collected/accepted/deferred tubes are preserved (same barcodes).
   // Fetches `tests` on demand (not in list select).
   const recalcTubesForRegistration = useCallback(async (regId: string) => {
+    const healed = await ensureRegistrationSampleTubes(regId);
+    if (healed.inserted > 0) {
+      await recalculateRegistrationStatus(regId);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["sample_tubes_collection"] }),
+        qc.invalidateQueries({ queryKey: ["sample_collection_page_tubes"] }),
+        qc.invalidateQueries({ queryKey: ["sample_collection_regs"] }),
+      ]);
+    }
+
     const { data: regRow, error: regErr } = await supabase
       .from("patient_registrations")
       .select("id, tests, cancelled_tests")

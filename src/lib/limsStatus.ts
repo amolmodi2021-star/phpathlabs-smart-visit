@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { registrationHasMissingSampleTubes } from "@/lib/missingSampleTubeCoverage";
 
 /**
  * Recalculates and updates patient_registrations.status based on
@@ -21,7 +22,7 @@ export async function recalculateRegistrationStatus(registrationId: string): Pro
     supabase.from("sample_tubes" as any).select("status, test_ids").eq("registration_id", registrationId),
     supabase.from("patient_results").select("status, result_value, test_id, parameter_id").eq("registration_id", registrationId),
     supabase.from("outsourced_test_snips").select("outsource_status, test_id").eq("registration_id", registrationId),
-    supabase.from("patient_registrations").select("cancelled_tests, status, repeat_tests").eq("id", registrationId).maybeSingle(),
+    supabase.from("patient_registrations").select("tests, cancelled_tests, status, repeat_tests").eq("id", registrationId).maybeSingle(),
   ]);
 
   const t = (tubes || []) as any[];
@@ -33,6 +34,11 @@ export async function recalculateRegistrationStatus(registrationId: string): Pro
       .map((x: any) => (typeof x === "string" ? x : x?.test_id || x?.id))
       .filter(Boolean),
   );
+  const hasMissingSampleTubes = registrationHasMissingSampleTubes({
+    tests: (reg as any)?.tests,
+    tubes: t,
+    cancelled_tests: (reg as any)?.cancelled_tests,
+  });
 
   // Ignore orphan patient_results whose parameter is not on the test master list
   // (e.g. leftover "Sample Type" that stranded 2608140022 in Doctor Approval).
@@ -132,7 +138,11 @@ export async function recalculateRegistrationStatus(registrationId: string): Pro
   ];
 
   // deferred = collect-later visit; still incomplete collection work (same barcode).
-  const hasPendingTube = t.some((tube: any) => tube.status === "pending" || tube.status === "deferred");
+  // Missing sample_tubes for a billed leaf (e.g. PPBS never inserted) blocks terminal
+  // status the same way a pending tube does — otherwise the bill looks fully dispatched.
+  const hasPendingTube =
+    hasMissingSampleTubes ||
+    t.some((tube: any) => tube.status === "pending" || tube.status === "deferred");
   const hasCollectedTube = t.some((tube: any) => tube.status === "collected");
 
   // Explicit repeat only: keep badge while listed repeat tests still have pending tubes.

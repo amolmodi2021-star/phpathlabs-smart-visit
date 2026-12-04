@@ -591,6 +591,17 @@ const Dispatch = () => {
     queryKey: ["dispatch_detail_tubes", selectedPatientId],
     enabled: detailEnabled,
     queryFn: async () => {
+      const { ensureRegistrationSampleTubes } = await import("@/lib/ensureRegistrationSampleTubes");
+      const { recalculateRegistrationStatus } = await import("@/lib/limsStatus");
+      try {
+        const heal = await ensureRegistrationSampleTubes(selectedPatientId!);
+        if (heal.inserted > 0) {
+          await recalculateRegistrationStatus(selectedPatientId!);
+          qc.invalidateQueries({ queryKey: ["dispatch_regs"] });
+        }
+      } catch (e) {
+        console.warn("Could not ensure sample tubes before dispatch detail:", e);
+      }
       const { data } = await supabase
         .from("sample_tubes")
         .select("id, registration_id, test_ids, collected_at, accepted_at, status, collected_by, accepted_by")
