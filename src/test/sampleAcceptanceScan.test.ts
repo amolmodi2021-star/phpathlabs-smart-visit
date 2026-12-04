@@ -5,6 +5,7 @@ import {
   normalizeBarcode,
   pendingSampleTypeOptions,
   sampleTypeKey,
+  sampleUidLookupKeys,
   tubeTypeColor,
 } from "@/lib/sampleAcceptanceScan";
 
@@ -90,6 +91,20 @@ describe("pendingSampleTypeOptions", () => {
   });
 });
 
+describe("sampleUidLookupKeys", () => {
+  it("adds S-prefix and pads a short seq so scanner variants resolve", () => {
+    expect(sampleUidLookupKeys("S26120400001")).toEqual(
+      expect.arrayContaining(["S26120400001", "26120400001"]),
+    );
+    expect(sampleUidLookupKeys("2612040001")).toEqual(
+      expect.arrayContaining(["2612040001", "S2612040001", "26120400001", "S26120400001"]),
+    );
+    expect(sampleUidLookupKeys("26120400017")).toEqual(
+      expect.arrayContaining(["26120400017", "S26120400017"]),
+    );
+  });
+});
+
 describe("looksLikeSampleBarcode", () => {
   it("matches full S + 10–11 digit sample UIDs, not mid-scan partials", () => {
     expect(looksLikeSampleBarcode("S26120400017")).toBe(true);
@@ -159,5 +174,31 @@ describe("evaluateSampleAcceptanceScan", () => {
       pendingByUid,
     });
     expect(result).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  it("resolves scans without S and with a short seq (2612040001 → S26120400001)", () => {
+    const byNumeric = evaluateSampleAcceptanceScan({
+      barcode: "26060400001",
+      selectedSampleType: "PLAIN",
+      pendingByUid,
+    });
+    expect(byNumeric).toEqual({
+      ok: true,
+      tubeId: plain.id,
+      sampleUid: plain.sample_uid,
+      sampleTypeKey: "PLAIN",
+    });
+
+    const byShort = evaluateSampleAcceptanceScan({
+      barcode: "2606040001",
+      selectedSampleType: "PLAIN",
+      pendingByUid,
+    });
+    expect(byShort).toEqual({
+      ok: true,
+      tubeId: plain.id,
+      sampleUid: plain.sample_uid,
+      sampleTypeKey: "PLAIN",
+    });
   });
 });

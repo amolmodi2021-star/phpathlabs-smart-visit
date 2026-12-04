@@ -32,6 +32,7 @@ import {
   normalizeBarcode,
   pendingSampleTypeOptions,
   sampleTypeKey,
+  sampleUidLookupKeys,
 } from "@/lib/sampleAcceptanceScan";
 import NewBadge from "./NewBadge";
 
@@ -333,28 +334,26 @@ const SampleAcceptance = () => {
       }));
   }, [registrations, visibleAcceptedRegIds, acceptedTubeCountByReg]);
 
-  // All pending tubes by sample UID (type check happens in evaluateSampleAcceptanceScan)
+  // Index by S-UID and scanner variants (no S / short seq) for barcode lookup.
   const pendingByUid = useMemo(() => {
     const map: Record<string, SampleTubeRow> = {};
     for (const tube of collectedTubes) {
-      map[normalizeBarcode(tube.sample_uid)] = tube;
+      for (const key of sampleUidLookupKeys(tube.sample_uid)) {
+        map[key] = tube;
+      }
     }
     return map;
   }, [collectedTubes]);
 
   const sampleIdToTubeMap = useMemo(() => {
     const map: Record<string, { reg: any; tube: SampleTubeRow }> = {};
-    for (const reg of registrations) {
-      for (const tube of collectedTubes) {
-        if (tube.registration_id !== reg.id) continue;
-        map[normalizeBarcode(tube.sample_uid)] = { reg, tube };
-      }
-    }
-    // Also index tubes whose registration header is not yet in the filtered list
+    const regById = new Map(registrations.map((reg: any) => [reg.id, reg]));
     for (const tube of collectedTubes) {
-      const key = normalizeBarcode(tube.sample_uid);
-      if (map[key]) continue;
-      map[key] = { reg: { id: tube.registration_id }, tube };
+      const reg = regById.get(tube.registration_id) || { id: tube.registration_id };
+      const entry = { reg, tube };
+      for (const key of sampleUidLookupKeys(tube.sample_uid)) {
+        map[key] = entry;
+      }
     }
     return map;
   }, [registrations, collectedTubes]);
@@ -558,7 +557,9 @@ const SampleAcceptance = () => {
       return;
     }
 
-    const match = sampleIdToTubeMap[normalizeBarcode(result.sampleUid)];
+    const match = sampleUidLookupKeys(result.sampleUid)
+      .map((k) => sampleIdToTubeMap[k])
+      .find(Boolean);
     if (!match) {
       toast.error(`Sample not found: ${result.sampleUid}`);
       setSearch("");
