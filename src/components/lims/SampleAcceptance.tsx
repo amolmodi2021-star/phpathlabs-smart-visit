@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
@@ -25,6 +26,12 @@ import { patientDisplayName } from "@/lib/patientDisplayName";
 import { useNewArrivalsBadge } from "@/hooks/useNewArrivalsBadge";
 import { createLimsOrdersForAcceptedTubes } from "@/lib/limsOrderGeneration";
 import { shortIdsKey } from "@/lib/queryKeys";
+import {
+  evaluateSampleAcceptanceScan,
+  looksLikeSampleBarcode,
+  normalizeBarcode,
+  sampleTypeKey,
+} from "@/lib/sampleAcceptanceScan";
 import NewBadge from "./NewBadge";
 
 const TUBE_COLOR_MAP: Record<string, string> = {
@@ -83,7 +90,17 @@ const SampleAcceptance = () => {
   const [rejectDialog, setRejectDialog] = useState<{ open: boolean; reg: any; tubeIds: string[] }>({ open: false, reg: null, tubeIds: [] });
   const [rejectRemarks, setRejectRemarks] = useState("");
   const [acceptedLimit, setAcceptedLimit] = useState(ACCEPTED_PAGE_SIZE);
+  /** Required before barcode scan; also filters pending list / bulk actions. */
+  const [scanSampleType, setScanSampleType] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
+  const sessionScannedUidsRef = useRef<Set<string>>(new Set());
+
+  const focusScanInput = useCallback(() => {
+    requestAnimationFrame(() => {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    });
+  }, []);
 
   const handleSearch = (val: string) => {
     setSearch(val);
@@ -230,14 +247,27 @@ const SampleAcceptance = () => {
     return (data || []) as unknown as SampleTubeRow[];
   }, []);
 
+  const pendingSampleTypes = useMemo(() => {
+    const keys = new Set<string>();
+    for (const tube of collectedTubes) keys.add(sampleTypeKey(tube));
+    return [...keys].sort((a, b) => a.localeCompare(b));
+  }, [collectedTubes]);
+
+  const matchesScanSampleType = useCallback(
+    (tube: SampleTubeRow) => !scanSampleType || sampleTypeKey(tube) === scanSampleType,
+    [scanSampleType],
+  );
+
   const pendingGroups = useMemo((): GroupedRegistration[] => {
     return registrations
-      .filter((reg) => collectedTubes.some((t) => t.registration_id === reg.id))
       .map((reg) => {
-        const tubes = collectedTubes.filter((t) => t.registration_id === reg.id);
+        const tubes = collectedTubes.filter(
+          (t) => t.registration_id === reg.id && matchesScanSampleType(t),
+        );
         return { registration: reg, tubes, tubeCount: tubes.length };
-      });
-  }, [registrations, collectedTubes]);
+      })
+      .filter((g) => g.tubes.length > 0);
+  }, [registrations, collectedTubes, matchesScanSampleType]);
 
   const acceptedGroups = useMemo((): GroupedRegistration[] => {
     const visibleSet = new Set(visibleAcceptedRegIds);
@@ -250,16 +280,31 @@ const SampleAcceptance = () => {
       }));
   }, [registrations, visibleAcceptedRegIds, acceptedTubeCountByReg]);
 
-  // Build sample ID map for barcode scanning (lean pending tubes)
-  const sampleIdToTubeMap = useMemo(() => {
-    const map: Record<string, { reg: any; tube: SampleTubeRow }> = {};
-    for (const group of pendingGroups) {
-      for (const tube of group.tubes) {
-        map[tube.sample_uid] = { reg: group.registration, tube };
-      }
+  // All pending tubes by sample UID (type check happens in evaluateSampleAcceptanceScan)
+  const pendingByUid = useMemo(() => {
+    const map: Record<string, SampleTubeRow> = {};
+    for (const tube of collectedTubes) {
+      map[normalizeBarcode(tube.sample_uid)] = tube;
     }
     return map;
-  }, [pendingGroups]);
+  }, [collectedTubes]);
+
+  const sampleIdToTubeMap = useMemo(() => {
+    const map: Record<string, { reg: any; tube: SampleTubeRow }> = {};
+    for (const reg of registrations) {
+      for (const tube of collectedTubes) {
+        if (tube.registration_id !== reg.id) continue;
+        map[normalizeBarcode(tube.sample_uid)] = { reg, tube };
+      }
+    }
+    // Also index tubes whose registration header is not yet in the filtered list
+    for (const tube of collectedTubes) {
+      const key = normalizeBarcode(tube.sample_uid);
+      if (map[key]) continue;
+      map[key] = { reg: { id: tube.registration_id }, tube };
+    }
+    return map;
+  }, [registrations, collectedTubes]);
 
   // ─── NEW arrivals badge tracker (only pending list) ───
   const pendingGroupRegIds = useMemo(() => pendingGroups.map(g => g.registration.id), [pendingGroups]);
@@ -285,7 +330,15 @@ const SampleAcceptance = () => {
 
   // Accept mutation
   const acceptMutation = useMutation({
-    mutationFn: async ({ reg, tubeIds }: { reg: any; tubeIds: string[] }) => {
+    mutationFn: async ({
+      reg,
+      tubeIds,
+      scannedUids,
+    }: {
+      reg: any;
+      tubeIds: string[];
+      scannedUids?: string[];
+    }) => {
       const now = new Date().toISOString();
 
       // Only tubes that actually flip collected → accepted get orders.
@@ -314,9 +367,20 @@ const SampleAcceptance = () => {
       await recalculateRegistrationStatus(reg.id);
       return { ...orderResult, alreadyAccepted: false };
     },
-    onSuccess: async (orderResult, { reg, tubeIds }) => {
+    onSuccess: async (orderResult, { reg, tubeIds, scannedUids }) => {
       if (orderResult?.alreadyAccepted) {
-        toast.message("Samples already accepted — no new analyzer orders created");
+        if (scannedUids?.length) {
+          for (const uid of scannedUids) {
+            sessionScannedUidsRef.current.add(normalizeBarcode(uid));
+          }
+          toast.error(
+            scannedUids.length === 1
+              ? `Duplicate: ${scannedUids[0]} already accepted`
+              : `Duplicate: ${scannedUids.join(", ")} already accepted`,
+          );
+        } else {
+          toast.message("Samples already accepted — no new analyzer orders created");
+        }
       } else {
         const n = orderResult?.created ?? 0;
         toast.success(
@@ -327,8 +391,17 @@ const SampleAcceptance = () => {
       }
       setSelectedTubes(new Set());
       await propagateRegistrationChange(qc, reg.id, ["sample_acceptance", "results", "sample_collection"], { skipRecalc: true });
+      if (scannedUids?.length) focusScanInput();
     },
-    onError: (err: any) => toast.error(err.message || "Failed to accept"),
+    onError: (err: any, { scannedUids }) => {
+      if (scannedUids?.length) {
+        for (const uid of scannedUids) {
+          sessionScannedUidsRef.current.delete(normalizeBarcode(uid));
+        }
+      }
+      toast.error(err.message || "Failed to accept");
+      if (scannedUids?.length) focusScanInput();
+    },
   });
 
   // Reject mutation — sends selected tubes' tests back for repeat collection only
@@ -370,14 +443,81 @@ const SampleAcceptance = () => {
   const acceptAllForReg = async (reg: any) => {
     try {
       const tubes = await fetchDetailTubesForReg(reg.id, "collected");
-      if (tubes.length === 0) {
-        toast.error("No collected tubes to accept");
+      const filtered = tubes.filter(matchesScanSampleType);
+      if (filtered.length === 0) {
+        toast.error(
+          scanSampleType
+            ? `No collected ${scanSampleType} tubes to accept`
+            : "No collected tubes to accept",
+        );
         return;
       }
-      acceptMutation.mutate({ reg, tubeIds: tubes.map((t) => t.id) });
+      acceptMutation.mutate({ reg, tubeIds: filtered.map((t) => t.id) });
     } catch (e: any) {
       toast.error(e?.message || "Failed to load tubes");
     }
+  };
+
+  const handleBarcodeScan = (raw: string) => {
+    const result = evaluateSampleAcceptanceScan({
+      barcode: raw,
+      selectedSampleType: scanSampleType,
+      pendingByUid,
+      sessionScannedUids: sessionScannedUidsRef.current,
+    });
+
+    if (!result.ok) {
+      if (result.reason === "no_sample_type") {
+        toast.error("Select a sample type before scanning");
+        focusScanInput();
+        return;
+      }
+      if (result.reason === "empty") {
+        focusScanInput();
+        return;
+      }
+      if (result.reason === "duplicate") {
+        toast.error(`Duplicate: ${normalizeBarcode(raw)} already scanned`);
+        setSearch("");
+        setDebouncedSearch("");
+        focusScanInput();
+        return;
+      }
+      if (result.reason === "wrong_type") {
+        const tube = pendingByUid[normalizeBarcode(raw)];
+        const actual = tube ? sampleTypeKey(tube) : "UNKNOWN";
+        toast.error(`Wrong sample type: expected ${scanSampleType}, got ${actual}`);
+        setSearch("");
+        setDebouncedSearch("");
+        focusScanInput();
+        return;
+      }
+      toast.error(`Sample not found: ${normalizeBarcode(raw)}`);
+      setSearch("");
+      setDebouncedSearch("");
+      focusScanInput();
+      return;
+    }
+
+    const match = sampleIdToTubeMap[normalizeBarcode(result.sampleUid)];
+    if (!match) {
+      toast.error(`Sample not found: ${result.sampleUid}`);
+      setSearch("");
+      setDebouncedSearch("");
+      focusScanInput();
+      return;
+    }
+
+    sessionScannedUidsRef.current.add(normalizeBarcode(result.sampleUid));
+    setSearch("");
+    setDebouncedSearch("");
+    toast.info(`Scanned: ${result.sampleUid} → Accepting…`);
+    acceptMutation.mutate({
+      reg: match.reg,
+      tubeIds: [result.tubeId],
+      scannedUids: [result.sampleUid],
+    });
+    focusScanInput();
   };
 
   const printAllForReg = async (reg: any, status: "collected" | "accepted") => {
@@ -413,19 +553,6 @@ const SampleAcceptance = () => {
       if (reg) acceptMutation.mutate({ reg, tubeIds: regMap[regId] });
     }
   };
-
-  // Barcode scan auto-accept
-  useEffect(() => {
-    if (!search.trim()) return;
-    const trimmed = search.trim().toUpperCase();
-    const match = sampleIdToTubeMap[trimmed];
-    if (match) {
-      acceptMutation.mutate({ reg: match.reg, tubeIds: [match.tube.id] });
-      setSearch("");
-      setDebouncedSearch("");
-      toast.info(`Scanned: ${match.tube.sample_uid} → Accepting…`);
-    }
-  }, [debouncedSearch]);
 
   const getTubeColorHex = (colorName: string | null) => {
     if (!colorName) return "";
@@ -490,9 +617,11 @@ const SampleAcceptance = () => {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {groups.map(({ registration: reg, tubes, tubeCount = tubes.length }) => {
+                {                groups.map(({ registration: reg, tubes, tubeCount = tubes.length }) => {
                   const isExpanded = expandedRow === reg.id;
-                  const expandTubes = isExpanded ? detailTubes : [];
+                  const expandTubes = isExpanded
+                    ? detailTubes.filter((t) => isAccepted || matchesScanSampleType(t))
+                    : [];
                   const listTubes = tubes;
                   const allSelected = listTubes.length > 0 && listTubes.every(t => selectedTubes.has(t.id));
                   const someSelected = listTubes.some(t => selectedTubes.has(t.id));
@@ -563,7 +692,16 @@ const SampleAcceptance = () => {
                               <Button size="sm" variant="destructive"
                                 onClick={async () => {
                                   const full = await fetchDetailTubesForReg(reg.id, "collected");
-                                  setRejectDialog({ open: true, reg, tubeIds: full.map((t) => t.id) });
+                                  const filtered = full.filter(matchesScanSampleType);
+                                  if (filtered.length === 0) {
+                                    toast.error(
+                                      scanSampleType
+                                        ? `No collected ${scanSampleType} tubes to repeat`
+                                        : "No collected tubes to repeat",
+                                    );
+                                    return;
+                                  }
+                                  setRejectDialog({ open: true, reg, tubeIds: filtered.map((t) => t.id) });
                                 }}>
                                 <RotateCcw className="h-4 w-4 mr-1" /> Repeat
                               </Button>
@@ -683,10 +821,43 @@ const SampleAcceptance = () => {
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-4 flex-wrap">
+        <Select
+          value={scanSampleType || undefined}
+          onValueChange={(v) => {
+            setScanSampleType(v);
+            setSelectedTubes(new Set());
+            focusScanInput();
+          }}
+        >
+          <SelectTrigger className="w-[200px]">
+            <SelectValue placeholder="Sample type (required)" />
+          </SelectTrigger>
+          <SelectContent>
+            {pendingSampleTypes.map((t) => (
+              <SelectItem key={t} value={t}>{t}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <div className="relative flex-1 max-w-sm min-w-[200px]">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input ref={searchRef} placeholder="Scan barcode or search by name, mobile, invoice…"
-            value={search} onChange={(e) => handleSearch(e.target.value)} className="pl-9" />
+          <Input
+            ref={searchRef}
+            placeholder="Scan barcode or search by name, mobile, invoice…"
+            value={search}
+            onChange={(e) => handleSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              const val = search.trim();
+              if (!val) return;
+              if (looksLikeSampleBarcode(val)) {
+                handleBarcodeScan(val);
+              } else {
+                setDebouncedSearch(val);
+              }
+            }}
+            className="pl-9"
+          />
           <ScanBarcode className="absolute right-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
         </div>
         <label className="flex items-center gap-2 text-sm text-muted-foreground cursor-pointer select-none whitespace-nowrap">
