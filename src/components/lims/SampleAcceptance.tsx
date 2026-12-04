@@ -30,6 +30,7 @@ import {
   evaluateSampleAcceptanceScan,
   looksLikeSampleBarcode,
   normalizeBarcode,
+  pendingSampleTypeOptions,
   sampleTypeKey,
 } from "@/lib/sampleAcceptanceScan";
 import NewBadge from "./NewBadge";
@@ -39,6 +40,34 @@ const TUBE_COLOR_MAP: Record<string, string> = {
   green: "#48bb78", blue: "#4299e1", grey: "#a0aec0", gray: "#a0aec0",
   white: "#ffffff", orange: "#ed8936", pink: "#ed64a6", black: "#1a202c",
 };
+
+function getTubeColorHex(colorName: string | null | undefined): string {
+  if (!colorName) return "";
+  if (colorName.startsWith("#")) return colorName;
+  return TUBE_COLOR_MAP[colorName.toLowerCase()] || "";
+}
+
+function SampleTypeColorDot({ color }: { color: string | null | undefined }) {
+  const hex = getTubeColorHex(color);
+  if (!hex) {
+    return (
+      <span
+        className="inline-block w-2.5 h-2.5 rounded-full border border-dashed border-muted-foreground/50 shrink-0"
+        aria-hidden
+      />
+    );
+  }
+  return (
+    <span
+      className="inline-block w-2.5 h-2.5 rounded-full border shrink-0"
+      style={{
+        backgroundColor: hex,
+        borderColor: hex === "#ffffff" ? "#ccc" : hex,
+      }}
+      aria-hidden
+    />
+  );
+}
 
 /** List / scan — no test_ids / test_names JSON (egress). */
 const TUBE_LIST_SELECT =
@@ -247,11 +276,22 @@ const SampleAcceptance = () => {
     return (data || []) as unknown as SampleTubeRow[];
   }, []);
 
-  const pendingSampleTypes = useMemo(() => {
-    const keys = new Set<string>();
-    for (const tube of collectedTubes) keys.add(sampleTypeKey(tube));
-    return [...keys].sort((a, b) => a.localeCompare(b));
-  }, [collectedTubes]);
+  /** Only sample types that currently have collected tubes waiting for acceptance. */
+  const pendingSampleTypes = useMemo(
+    () => pendingSampleTypeOptions(collectedTubes),
+    [collectedTubes],
+  );
+
+  useEffect(() => {
+    if (!scanSampleType) return;
+    if (pendingSampleTypes.some((opt) => opt.key === scanSampleType)) return;
+    setScanSampleType("");
+  }, [pendingSampleTypes, scanSampleType]);
+
+  const selectedSampleTypeOption = useMemo(
+    () => pendingSampleTypes.find((opt) => opt.key === scanSampleType) ?? null,
+    [pendingSampleTypes, scanSampleType],
+  );
 
   const matchesScanSampleType = useCallback(
     (tube: SampleTubeRow) => !scanSampleType || sampleTypeKey(tube) === scanSampleType,
@@ -554,12 +594,6 @@ const SampleAcceptance = () => {
     }
   };
 
-  const getTubeColorHex = (colorName: string | null) => {
-    if (!colorName) return "";
-    if (colorName.startsWith("#")) return colorName;
-    return TUBE_COLOR_MAP[colorName.toLowerCase()] || "";
-  };
-
   const statusLabel = (status: string) => {
     const labels: Record<string, string> = {
       registered: "Registered", partially_collected: "Partial Collection", sample_collected: "Collected",
@@ -828,14 +862,39 @@ const SampleAcceptance = () => {
             setSelectedTubes(new Set());
             focusScanInput();
           }}
+          disabled={pendingSampleTypes.length === 0}
         >
-          <SelectTrigger className="w-[200px]">
-            <SelectValue placeholder="Sample type (required)" />
+          <SelectTrigger className="w-[240px]" aria-label="Sample type filter">
+            {selectedSampleTypeOption ? (
+              <span className="flex items-center gap-2 truncate">
+                <SampleTypeColorDot color={selectedSampleTypeOption.tubeColor} />
+                <span className="truncate">{selectedSampleTypeOption.key}</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  ({selectedSampleTypeOption.count})
+                </span>
+              </span>
+            ) : (
+              <SelectValue placeholder="Sample type (required)" />
+            )}
           </SelectTrigger>
           <SelectContent>
-            {pendingSampleTypes.map((t) => (
-              <SelectItem key={t} value={t}>{t}</SelectItem>
-            ))}
+            {pendingSampleTypes.length === 0 ? (
+              <div className="px-2 py-1.5 text-sm text-muted-foreground">
+                No collected samples waiting
+              </div>
+            ) : (
+              pendingSampleTypes.map((opt) => (
+                <SelectItem key={opt.key} value={opt.key}>
+                  <span className="flex items-center gap-2">
+                    <SampleTypeColorDot color={opt.tubeColor} />
+                    <span>{opt.key}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      ({opt.count})
+                    </span>
+                  </span>
+                </SelectItem>
+              ))
+            )}
           </SelectContent>
         </Select>
         <div className="relative flex-1 max-w-sm min-w-[200px]">

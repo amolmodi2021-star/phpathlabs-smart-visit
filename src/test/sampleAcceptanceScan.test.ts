@@ -3,6 +3,7 @@ import {
   evaluateSampleAcceptanceScan,
   looksLikeSampleBarcode,
   normalizeBarcode,
+  pendingSampleTypeOptions,
   sampleTypeKey,
 } from "@/lib/sampleAcceptanceScan";
 
@@ -11,6 +12,7 @@ const serum = {
   sample_uid: "S26060400001",
   sample_type: "Serum",
   tube_type: "RED",
+  tube_color: "red",
 };
 
 const edta = {
@@ -18,6 +20,7 @@ const edta = {
   sample_uid: "S26060400002",
   sample_type: "EDTA Whole Blood",
   tube_type: "LAVENDER",
+  tube_color: "lavender",
 };
 
 const pendingByUid = {
@@ -30,6 +33,25 @@ describe("sampleTypeKey", () => {
     expect(sampleTypeKey({ sample_type: "Serum", tube_type: "RED" })).toBe("SERUM");
     expect(sampleTypeKey({ sample_type: null, tube_type: "lavender" })).toBe("LAVENDER");
     expect(sampleTypeKey({ sample_type: "  ", tube_type: null })).toBe("UNKNOWN");
+  });
+});
+
+describe("pendingSampleTypeOptions", () => {
+  it("lists only types present in pending tubes, with color and count", () => {
+    expect(
+      pendingSampleTypeOptions([
+        serum,
+        { ...serum, id: "tube-serum-2", sample_uid: "S26060400003" },
+        edta,
+      ]),
+    ).toEqual([
+      { key: "EDTA WHOLE BLOOD", tubeColor: "lavender", count: 1 },
+      { key: "SERUM", tubeColor: "red", count: 2 },
+    ]);
+  });
+
+  it("returns an empty list when nothing is waiting for acceptance", () => {
+    expect(pendingSampleTypeOptions([])).toEqual([]);
   });
 });
 
