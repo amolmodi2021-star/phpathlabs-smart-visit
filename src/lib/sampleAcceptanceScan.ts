@@ -15,6 +15,41 @@ export function sampleTypeKey(tube: {
   return (raw || "UNKNOWN").toUpperCase();
 }
 
+export type SampleAcceptanceTypeOption = {
+  key: string;
+  tubeColor: string | null;
+  count: number;
+};
+
+/**
+ * Distinct sample types currently pending acceptance, with a representative
+ * tube color taken from the first pending tube of that type.
+ */
+export function pendingSampleTypeOptions(
+  tubes: Array<{
+    sample_type?: string | null;
+    tube_type?: string | null;
+    tube_color?: string | null;
+  }>,
+): SampleAcceptanceTypeOption[] {
+  const byType = new Map<string, SampleAcceptanceTypeOption>();
+  for (const tube of tubes) {
+    const key = sampleTypeKey(tube);
+    const existing = byType.get(key);
+    if (existing) {
+      existing.count += 1;
+      continue;
+    }
+    const color = String(tube.tube_color ?? "").trim();
+    byType.set(key, {
+      key,
+      tubeColor: color || null,
+      count: 1,
+    });
+  }
+  return [...byType.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+
 export function normalizeBarcode(raw: string | null | undefined): string {
   return String(raw ?? "").trim().toUpperCase();
 }
