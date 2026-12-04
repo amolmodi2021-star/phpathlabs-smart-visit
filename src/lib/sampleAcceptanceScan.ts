@@ -84,17 +84,61 @@ export function normalizeBarcode(raw: string | null | undefined): string {
   return String(raw ?? "").trim().toUpperCase();
 }
 
+/** Digits only from a sample UID / scan (strips leading S). */
+export function sampleUidDigits(raw: string | null | undefined): string {
+  const b = normalizeBarcode(raw);
+  if (b.startsWith("S") && /^\d+$/.test(b.slice(1))) return b.slice(1);
+  if (/^\d+$/.test(b)) return b;
+  return "";
+}
+
+/**
+ * Canonical sticker form is S + YYMMDD(6) + seq(5) = S + 11 digits (e.g. S26120400017).
+ * Scanners often omit the leading S, and sometimes drop a seq zero (10 digits).
+ */
+export function sampleUidLookupKeys(raw: string | null | undefined): string[] {
+  const b = normalizeBarcode(raw);
+  if (!b) return [];
+  const keys = new Set<string>([b]);
+  const digits = sampleUidDigits(b);
+  if (!digits) return [...keys];
+
+  keys.add(digits);
+  keys.add(`S${digits}`);
+
+  // YYMMDD + short seq → pad seq to 5 digits (2612040001 → 26120400001)
+  if (digits.length >= 7 && digits.length < 11) {
+    const date = digits.slice(0, 6);
+    const seq = digits.slice(6).padStart(5, "0");
+    keys.add(`${date}${seq}`);
+    keys.add(`S${date}${seq}`);
+  }
+
+  return [...keys];
+}
+
 /**
  * Sample stickers use `S` + 11-digit date/seq (e.g. S26120400017).
- * Require enough digits so a mid-scan partial (S261204…) is not treated as complete.
- * Some scanners / legacy labels emit long numeric payloads.
+ * Also accept numeric scans without S (and 10-digit scans that pad to 11).
  */
 export function looksLikeSampleBarcode(raw: string | null | undefined): boolean {
   const b = normalizeBarcode(raw);
   if (!b) return false;
   if (/^S\d{10,}$/.test(b)) return true;
+  // Full numeric UID, or 10-digit scan missing one seq zero (pad later).
   if (/^\d{10,}$/.test(b)) return true;
   return false;
+}
+
+export function findTubeBySampleUid<T extends { sample_uid: string }>(
+  pendingByUid: Record<string, T>,
+  barcode: string,
+): T | undefined {
+  for (const key of sampleUidLookupKeys(barcode)) {
+    const hit = pendingByUid[key];
+    if (hit) return hit;
+  }
+  return undefined;
 }
 
 function uidSetHas(
@@ -138,14 +182,20 @@ export function evaluateSampleAcceptanceScan(
   const barcode = normalizeBarcode(input.barcode);
   if (!barcode) return { ok: false, reason: "empty" };
 
+  const tube = findTubeBySampleUid(input.pendingByUid, barcode);
+  const canonicalUid = tube
+    ? normalizeBarcode(tube.sample_uid)
+    : sampleUidLookupKeys(barcode).find((k) => k.startsWith("S")) || barcode;
+
   if (
     uidSetHas(input.sessionScannedUids, barcode) ||
-    uidSetHas(input.alreadyAcceptedUids, barcode)
+    uidSetHas(input.sessionScannedUids, canonicalUid) ||
+    uidSetHas(input.alreadyAcceptedUids, barcode) ||
+    uidSetHas(input.alreadyAcceptedUids, canonicalUid)
   ) {
     return { ok: false, reason: "duplicate" };
   }
 
-  const tube = input.pendingByUid[barcode];
   if (!tube) return { ok: false, reason: "not_found" };
 
   const typeKey = sampleTypeKey(tube);
