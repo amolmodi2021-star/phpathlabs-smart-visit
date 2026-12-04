@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription } from "@/components/ui/dialog";
@@ -107,6 +107,8 @@ interface GroupedRegistration {
 }
 
 const ACCEPTED_PAGE_SIZE = 10;
+/** Sentinel Select value — shows every pending tube; scanning still needs a real tube type. */
+const ALL_TUBE_TYPES = "__ALL__";
 
 const SampleAcceptance = () => {
   const qc = useQueryClient();
@@ -122,7 +124,7 @@ const SampleAcceptance = () => {
   const [rejectDialog, setRejectDialog] = useState<{ open: boolean; reg: any; tubeIds: string[] }>({ open: false, reg: null, tubeIds: [] });
   const [rejectRemarks, setRejectRemarks] = useState("");
   const [acceptedLimit, setAcceptedLimit] = useState(ACCEPTED_PAGE_SIZE);
-  /** Required before barcode scan; also filters pending list / bulk actions. */
+  /** Required before barcode scan; also filters pending list / bulk actions. Empty = All tubes. */
   const [scanSampleType, setScanSampleType] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   /** Sticker + tube-type keys already accepted this session (invoice stickers, not S-UIDs). */
@@ -131,9 +133,17 @@ const SampleAcceptance = () => {
   const scanInFlightRef = useRef(false);
 
   const focusScanInput = useCallback(() => {
+    const focus = () => {
+      const el = searchRef.current;
+      if (!el) return;
+      el.focus();
+      el.select();
+    };
+    // Radix Select returns focus to the trigger after close — defer past that restore.
     requestAnimationFrame(() => {
-      searchRef.current?.focus();
-      searchRef.current?.select();
+      focus();
+      window.setTimeout(focus, 0);
+      window.setTimeout(focus, 50);
     });
   }, []);
 
@@ -981,9 +991,9 @@ const SampleAcceptance = () => {
     <div className="space-y-4">
       <div className="flex items-center gap-4 flex-wrap">
         <Select
-          value={scanSampleType || undefined}
+          value={scanSampleType || ALL_TUBE_TYPES}
           onValueChange={(v) => {
-            setScanSampleType(v);
+            setScanSampleType(v === ALL_TUBE_TYPES ? "" : v);
             setSelectedTubes(new Set());
             focusScanInput();
           }}
@@ -999,26 +1009,47 @@ const SampleAcceptance = () => {
                 </span>
               </span>
             ) : (
-              <SelectValue placeholder="Tube type (required)" />
+              <span className="flex items-center gap-2 truncate">
+                <span className="truncate">All tubes</span>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  ({collectedTubes.length})
+                </span>
+              </span>
             )}
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent
+            onCloseAutoFocus={(e) => {
+              // Keep keyboard/scanner focus on the barcode field after picking a type.
+              e.preventDefault();
+              focusScanInput();
+            }}
+          >
             {pendingSampleTypes.length === 0 ? (
               <div className="px-2 py-1.5 text-sm text-muted-foreground">
                 No collected samples waiting
               </div>
             ) : (
-              pendingSampleTypes.map((opt) => (
-                <SelectItem key={opt.key} value={opt.key}>
+              <>
+                <SelectItem value={ALL_TUBE_TYPES}>
                   <span className="flex items-center gap-2">
-                    <SampleTypeColorDot color={opt.tubeColor} />
-                    <span>{opt.key}</span>
+                    <span>All tubes</span>
                     <span className="text-xs text-muted-foreground tabular-nums">
-                      ({opt.count})
+                      ({collectedTubes.length})
                     </span>
                   </span>
                 </SelectItem>
-              ))
+                {pendingSampleTypes.map((opt) => (
+                  <SelectItem key={opt.key} value={opt.key}>
+                    <span className="flex items-center gap-2">
+                      <SampleTypeColorDot color={opt.tubeColor} />
+                      <span>{opt.key}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        ({opt.count})
+                      </span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </>
             )}
           </SelectContent>
         </Select>
@@ -1029,7 +1060,7 @@ const SampleAcceptance = () => {
             placeholder={
               scanSampleType
                 ? `Scan ${scanSampleType} invoice barcode to accept…`
-                : "Select tube type, then scan invoice barcode…"
+                : "Select a tube type to scan, or browse All tubes…"
             }
             value={search}
             onChange={(e) => {
