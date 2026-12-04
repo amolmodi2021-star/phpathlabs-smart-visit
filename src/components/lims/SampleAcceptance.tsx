@@ -27,12 +27,14 @@ import { useNewArrivalsBadge } from "@/hooks/useNewArrivalsBadge";
 import { createLimsOrdersForAcceptedTubes } from "@/lib/limsOrderGeneration";
 import { shortIdsKey } from "@/lib/queryKeys";
 import {
+  acceptanceScanKey,
   evaluateSampleAcceptanceScan,
   looksLikeSampleBarcode,
   normalizeBarcode,
+  parseStickerBarcode,
   pendingSampleTypeOptions,
   sampleTypeKey,
-  sampleUidLookupKeys,
+  type SampleAcceptanceTubeLike,
 } from "@/lib/sampleAcceptanceScan";
 import NewBadge from "./NewBadge";
 
@@ -123,7 +125,8 @@ const SampleAcceptance = () => {
   /** Required before barcode scan; also filters pending list / bulk actions. */
   const [scanSampleType, setScanSampleType] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
-  const sessionScannedUidsRef = useRef<Set<string>>(new Set());
+  /** Sticker + tube-type keys already accepted this session (invoice stickers, not S-UIDs). */
+  const sessionScannedKeysRef = useRef<Set<string>>(new Set());
   const autoScanTimerRef = useRef<number | null>(null);
   const scanInFlightRef = useRef(false);
 
@@ -262,6 +265,30 @@ const SampleAcceptance = () => {
     staleTime: 120_000,
   });
 
+  // Invoice map for ALL pending regs (unfiltered) so sticker scans work during list search.
+  const pendingRegKey = shortIdsKey(pendingRegIds, "sa-pending-inv");
+  const { data: pendingInvoiceRows = [] } = useQuery({
+    queryKey: ["sample_acceptance_pending_invoices", pendingRegKey],
+    enabled: tabActive && pendingRegIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("patient_registrations")
+        .select("id, invoice_number")
+        .in("id", pendingRegIds);
+      if (error) throw error;
+      return (data || []) as { id: string; invoice_number: string }[];
+    },
+    staleTime: 120_000,
+  });
+
+  const pendingInvoiceByRegId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of pendingInvoiceRows) {
+      if (row.invoice_number) map.set(row.id, String(row.invoice_number));
+    }
+    return map;
+  }, [pendingInvoiceRows]);
+
   // Full tube details only for the expanded row.
   const detailStatus = activeTab === "accepted" ? "accepted" : "collected";
   const { data: detailTubes = [], isLoading: loadingDetail } = useQuery({
@@ -334,29 +361,28 @@ const SampleAcceptance = () => {
       }));
   }, [registrations, visibleAcceptedRegIds, acceptedTubeCountByReg]);
 
-  // Index by S-UID and scanner variants (no S / short seq) for barcode lookup.
-  const pendingByUid = useMemo(() => {
-    const map: Record<string, SampleTubeRow> = {};
-    for (const tube of collectedTubes) {
-      for (const key of sampleUidLookupKeys(tube.sample_uid)) {
-        map[key] = tube;
-      }
-    }
+  const registrationsById = useMemo(() => {
+    const map = new Map<string, any>();
+    for (const reg of registrations) map.set(reg.id, reg);
     return map;
-  }, [collectedTubes]);
+  }, [registrations]);
 
-  const sampleIdToTubeMap = useMemo(() => {
-    const map: Record<string, { reg: any; tube: SampleTubeRow }> = {};
-    const regById = new Map(registrations.map((reg: any) => [reg.id, reg]));
-    for (const tube of collectedTubes) {
-      const reg = regById.get(tube.registration_id) || { id: tube.registration_id };
-      const entry = { reg, tube };
-      for (const key of sampleUidLookupKeys(tube.sample_uid)) {
-        map[key] = entry;
-      }
-    }
-    return map;
-  }, [registrations, collectedTubes]);
+  /** Pending tubes with invoice_number for sticker-barcode lookup (printed invoice, not S-UID). */
+  const pendingScanTubes = useMemo((): SampleAcceptanceTubeLike[] => {
+    return collectedTubes.map((tube) => ({
+      id: tube.id,
+      sample_uid: tube.sample_uid,
+      sample_type: tube.sample_type,
+      tube_type: tube.tube_type,
+      tube_color: tube.tube_color,
+      suffix: tube.suffix,
+      registration_id: tube.registration_id,
+      invoice_number:
+        pendingInvoiceByRegId.get(tube.registration_id) ??
+        registrationsById.get(tube.registration_id)?.invoice_number ??
+        null,
+    }));
+  }, [collectedTubes, pendingInvoiceByRegId, registrationsById]);
 
   // ─── NEW arrivals badge tracker (only pending list) ───
   const pendingGroupRegIds = useMemo(() => pendingGroups.map(g => g.registration.id), [pendingGroups]);
@@ -386,10 +412,12 @@ const SampleAcceptance = () => {
       reg,
       tubeIds,
       scannedUids,
+      scanKeys,
     }: {
       reg: any;
       tubeIds: string[];
       scannedUids?: string[];
+      scanKeys?: string[];
     }) => {
       const now = new Date().toISOString();
 
@@ -422,9 +450,6 @@ const SampleAcceptance = () => {
     onSuccess: async (orderResult, { reg, tubeIds, scannedUids }) => {
       if (orderResult?.alreadyAccepted) {
         if (scannedUids?.length) {
-          for (const uid of scannedUids) {
-            sessionScannedUidsRef.current.add(normalizeBarcode(uid));
-          }
           toast.error(
             scannedUids.length === 1
               ? `Duplicate: ${scannedUids[0]} already accepted`
@@ -445,11 +470,9 @@ const SampleAcceptance = () => {
       await propagateRegistrationChange(qc, reg.id, ["sample_acceptance", "results", "sample_collection"], { skipRecalc: true });
       if (scannedUids?.length) focusScanInput();
     },
-    onError: (err: any, { scannedUids }) => {
-      if (scannedUids?.length) {
-        for (const uid of scannedUids) {
-          sessionScannedUidsRef.current.delete(normalizeBarcode(uid));
-        }
+    onError: (err: any, { scannedUids, scanKeys }) => {
+      if (scanKeys?.length) {
+        for (const key of scanKeys) sessionScannedKeysRef.current.delete(key);
       }
       toast.error(err.message || "Failed to accept");
       if (scannedUids?.length) focusScanInput();
@@ -517,12 +540,46 @@ const SampleAcceptance = () => {
       return;
     }
 
-    const result = evaluateSampleAcceptanceScan({
-      barcode,
-      selectedSampleType: scanSampleType,
-      pendingByUid,
-      sessionScannedUids: sessionScannedUidsRef.current,
-    });
+    const runEvaluate = (tubes: SampleAcceptanceTubeLike[]) =>
+      evaluateSampleAcceptanceScan({
+        barcode,
+        selectedSampleType: scanSampleType,
+        pendingTubes: tubes,
+        sessionScannedKeys: sessionScannedKeysRef.current,
+      });
+
+    let result = runEvaluate(pendingScanTubes);
+    let resolvedReg: any = null;
+
+    // Local list may lack invoice headers (search filter) — resolve sticker from DB.
+    if (!result.ok && result.reason === "not_found") {
+      const parsed = parseStickerBarcode(barcode);
+      if (parsed && scanSampleType) {
+        const { data: regRow, error: regErr } = await supabase
+          .from("patient_registrations" as any)
+          .select(REG_LIST_SELECT)
+          .eq("invoice_number", parsed.invoiceNumber)
+          .eq("bill_cancelled", false)
+          .maybeSingle();
+        if (!regErr && regRow) {
+          const { data: tubes, error: tubeErr } = await supabase
+            .from("sample_tubes" as any)
+            .select(TUBE_DETAIL_SELECT)
+            .eq("registration_id", (regRow as any).id)
+            .eq("status", "collected");
+          if (!tubeErr) {
+            const remoteTubes: SampleAcceptanceTubeLike[] = ((tubes || []) as SampleTubeRow[]).map(
+              (tube) => ({
+                ...tube,
+                invoice_number: (regRow as any).invoice_number,
+              }),
+            );
+            result = runEvaluate(remoteTubes);
+            if (result.ok) resolvedReg = regRow;
+          }
+        }
+      }
+    }
 
     if (!result.ok) {
       if (result.reason === "no_sample_type") {
@@ -542,9 +599,9 @@ const SampleAcceptance = () => {
         return;
       }
       if (result.reason === "wrong_type") {
-        const tube = pendingByUid[normalizeBarcode(barcode)];
-        const actual = tube ? sampleTypeKey(tube) : "UNKNOWN";
-        toast.error(`Wrong tube type: expected ${scanSampleType}, got ${actual}`);
+        toast.error(
+          `Wrong tube type: expected ${scanSampleType}, got ${result.actualType || "UNKNOWN"}`,
+        );
         setSearch("");
         setDebouncedSearch("");
         focusScanInput();
@@ -557,27 +614,26 @@ const SampleAcceptance = () => {
       return;
     }
 
-    const match = sampleUidLookupKeys(result.sampleUid)
-      .map((k) => sampleIdToTubeMap[k])
-      .find(Boolean);
-    if (!match) {
-      toast.error(`Sample not found: ${result.sampleUid}`);
-      setSearch("");
-      setDebouncedSearch("");
-      focusScanInput();
-      return;
-    }
-
-    // Ensure we have registration fields needed for analyzer orders (scan may hit a lean stub).
-    let reg = match.reg;
+    let reg =
+      resolvedReg ||
+      (result.registrationId ? registrationsById.get(result.registrationId) : null) ||
+      null;
     if (!reg?.invoice_number) {
+      const regId = result.registrationId;
+      if (!regId) {
+        toast.error(`Registration not found for ${result.stickerKey}`);
+        setSearch("");
+        setDebouncedSearch("");
+        focusScanInput();
+        return;
+      }
       const { data: fullReg, error } = await supabase
         .from("patient_registrations" as any)
         .select(REG_LIST_SELECT)
-        .eq("id", match.tube.registration_id)
+        .eq("id", regId)
         .maybeSingle();
       if (error || !fullReg) {
-        toast.error(error?.message || `Registration not found for ${result.sampleUid}`);
+        toast.error(error?.message || `Registration not found for ${result.stickerKey}`);
         setSearch("");
         setDebouncedSearch("");
         focusScanInput();
@@ -586,18 +642,20 @@ const SampleAcceptance = () => {
       reg = fullReg;
     }
 
+    const scanKey = acceptanceScanKey(result.stickerKey, result.sampleTypeKey);
     scanInFlightRef.current = true;
-    sessionScannedUidsRef.current.add(normalizeBarcode(result.sampleUid));
+    sessionScannedKeysRef.current.add(scanKey);
     clearAutoScanTimer();
     clearTimeout((window as any).__saSearchTimeout);
     setSearch("");
     setDebouncedSearch("");
-    toast.info(`Scanned: ${result.sampleUid} (${result.sampleTypeKey}) → Accepting…`);
+    toast.info(`Scanned: ${result.stickerKey} (${result.sampleTypeKey}) → Accepting…`);
     acceptMutation.mutate(
       {
         reg,
         tubeIds: [result.tubeId],
-        scannedUids: [result.sampleUid],
+        scannedUids: [result.stickerKey],
+        scanKeys: [scanKey],
       },
       {
         onSettled: () => {
@@ -961,8 +1019,8 @@ const SampleAcceptance = () => {
             ref={searchRef}
             placeholder={
               scanSampleType
-                ? `Scan ${scanSampleType} barcode to accept…`
-                : "Select tube type, then scan barcode to accept…"
+                ? `Scan ${scanSampleType} invoice barcode to accept…`
+                : "Select tube type, then scan invoice barcode…"
             }
             value={search}
             onChange={(e) => {

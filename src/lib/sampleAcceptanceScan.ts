@@ -6,6 +6,10 @@ export type SampleAcceptanceTubeLike = {
   sample_type?: string | null;
   tube_type?: string | null;
   tube_color?: string | null;
+  suffix?: string | null;
+  /** Invoice printed on the sticker barcode (not the S-series sample_uid). */
+  invoice_number?: string | null;
+  registration_id?: string | null;
 };
 
 /**
@@ -84,61 +88,60 @@ export function normalizeBarcode(raw: string | null | undefined): string {
   return String(raw ?? "").trim().toUpperCase();
 }
 
-/** Digits only from a sample UID / scan (strips leading S). */
-export function sampleUidDigits(raw: string | null | undefined): string {
-  const b = normalizeBarcode(raw);
-  if (b.startsWith("S") && /^\d+$/.test(b.slice(1))) return b.slice(1);
-  if (/^\d+$/.test(b)) return b;
-  return "";
+export function normalizeSuffix(suffix: string | null | undefined): string {
+  const s = String(suffix ?? "").trim().toUpperCase();
+  if (!s) return "";
+  return s.startsWith("-") ? s : `-${s}`;
 }
 
 /**
- * Canonical sticker form is S + YYMMDD(6) + seq(5) = S + 11 digits (e.g. S26120400017).
- * Scanners often omit the leading S, and sometimes drop a seq zero (10 digits).
+ * Sticker barcode payload from Collection print:
+ * `invoice_number` or `invoice_number` + suffix (e.g. 2612040001, 2612040001-F).
  */
-export function sampleUidLookupKeys(raw: string | null | undefined): string[] {
+export function stickerBarcodeForTube(
+  invoiceNumber: string | null | undefined,
+  suffix?: string | null,
+): string {
+  const invoice = normalizeBarcode(invoiceNumber);
+  if (!invoice) return "";
+  const suf = normalizeSuffix(suffix);
+  return suf ? `${invoice}${suf}` : invoice;
+}
+
+export type ParsedStickerBarcode = {
+  invoiceNumber: string;
+  suffix: string;
+  stickerKey: string;
+};
+
+/**
+ * Parse a scanned sticker barcode into invoice + optional suffix.
+ * Does not treat S-series sample_uid values as stickers.
+ */
+export function parseStickerBarcode(
+  raw: string | null | undefined,
+): ParsedStickerBarcode | null {
   const b = normalizeBarcode(raw);
-  if (!b) return [];
-  const keys = new Set<string>([b]);
-  const digits = sampleUidDigits(b);
-  if (!digits) return [...keys];
-
-  keys.add(digits);
-  keys.add(`S${digits}`);
-
-  // YYMMDD + short seq → pad seq to 5 digits (2612040001 → 26120400001)
-  if (digits.length >= 7 && digits.length < 11) {
-    const date = digits.slice(0, 6);
-    const seq = digits.slice(6).padStart(5, "0");
-    keys.add(`${date}${seq}`);
-    keys.add(`S${date}${seq}`);
-  }
-
-  return [...keys];
+  if (!b) return null;
+  // Reject S-series sample UIDs — those are internal, not sticker barcodes.
+  if (/^S\d+$/.test(b)) return null;
+  const m = b.match(/^(\d{6,})(-[A-Z0-9]+)?$/);
+  if (!m) return null;
+  const invoiceNumber = m[1];
+  const suffix = normalizeSuffix(m[2] || "");
+  return {
+    invoiceNumber,
+    suffix,
+    stickerKey: stickerBarcodeForTube(invoiceNumber, suffix),
+  };
 }
 
 /**
- * Sample stickers use `S` + 11-digit date/seq (e.g. S26120400017).
- * Also accept numeric scans without S (and 10-digit scans that pad to 11).
+ * Collection stickers encode invoice (+ optional suffix), typically 8–12 digits
+ * optionally followed by -F / -P. S-series sample_uid is not a sticker barcode.
  */
 export function looksLikeSampleBarcode(raw: string | null | undefined): boolean {
-  const b = normalizeBarcode(raw);
-  if (!b) return false;
-  if (/^S\d{10,}$/.test(b)) return true;
-  // Full numeric UID, or 10-digit scan missing one seq zero (pad later).
-  if (/^\d{10,}$/.test(b)) return true;
-  return false;
-}
-
-export function findTubeBySampleUid<T extends { sample_uid: string }>(
-  pendingByUid: Record<string, T>,
-  barcode: string,
-): T | undefined {
-  for (const key of sampleUidLookupKeys(barcode)) {
-    const hit = pendingByUid[key];
-    if (hit) return hit;
-  }
-  return undefined;
+  return parseStickerBarcode(raw) != null;
 }
 
 function uidSetHas(
@@ -156,9 +159,10 @@ function uidSetHas(
 export type EvaluateSampleAcceptanceScanInput = {
   barcode: string;
   selectedSampleType: string | null | undefined;
-  pendingByUid: Record<string, SampleAcceptanceTubeLike>;
-  alreadyAcceptedUids?: Set<string> | Iterable<string> | null;
-  sessionScannedUids?: Set<string> | Iterable<string> | null;
+  /** Pending collected tubes, each carrying the registration invoice_number. */
+  pendingTubes: SampleAcceptanceTubeLike[];
+  alreadyAcceptedKeys?: Set<string> | Iterable<string> | null;
+  sessionScannedKeys?: Set<string> | Iterable<string> | null;
 };
 
 export type EvaluateSampleAcceptanceScanResult =
@@ -167,11 +171,21 @@ export type EvaluateSampleAcceptanceScanResult =
       tubeId: string;
       sampleUid: string;
       sampleTypeKey: string;
+      stickerKey: string;
+      invoiceNumber: string;
+      registrationId: string | null;
     }
   | {
       ok: false;
       reason: "no_sample_type" | "empty" | "duplicate" | "wrong_type" | "not_found";
+      /** Present for wrong_type when another tube type owns this sticker. */
+      actualType?: string;
     };
+
+/** Session / duplicate key: sticker barcode + tube type (same invoice can have several tubes). */
+export function acceptanceScanKey(stickerKey: string, typeKey: string): string {
+  return `${normalizeBarcode(stickerKey)}::${normalizeBarcode(typeKey)}`;
+}
 
 export function evaluateSampleAcceptanceScan(
   input: EvaluateSampleAcceptanceScanInput,
@@ -179,32 +193,43 @@ export function evaluateSampleAcceptanceScan(
   const selected = normalizeBarcode(input.selectedSampleType);
   if (!selected) return { ok: false, reason: "no_sample_type" };
 
-  const barcode = normalizeBarcode(input.barcode);
-  if (!barcode) return { ok: false, reason: "empty" };
+  const parsed = parseStickerBarcode(input.barcode);
+  if (!parsed) {
+    const raw = normalizeBarcode(input.barcode);
+    if (!raw) return { ok: false, reason: "empty" };
+    return { ok: false, reason: "not_found" };
+  }
 
-  const tube = findTubeBySampleUid(input.pendingByUid, barcode);
-  const canonicalUid = tube
-    ? normalizeBarcode(tube.sample_uid)
-    : sampleUidLookupKeys(barcode).find((k) => k.startsWith("S")) || barcode;
-
+  const scanKey = acceptanceScanKey(parsed.stickerKey, selected);
   if (
-    uidSetHas(input.sessionScannedUids, barcode) ||
-    uidSetHas(input.sessionScannedUids, canonicalUid) ||
-    uidSetHas(input.alreadyAcceptedUids, barcode) ||
-    uidSetHas(input.alreadyAcceptedUids, canonicalUid)
+    uidSetHas(input.sessionScannedKeys, scanKey) ||
+    uidSetHas(input.alreadyAcceptedKeys, scanKey)
   ) {
     return { ok: false, reason: "duplicate" };
   }
 
-  if (!tube) return { ok: false, reason: "not_found" };
+  const stickerMatches = input.pendingTubes.filter((tube) => {
+    const invoice = normalizeBarcode(tube.invoice_number);
+    if (!invoice || invoice !== parsed.invoiceNumber) return false;
+    return normalizeSuffix(tube.suffix) === parsed.suffix;
+  });
 
+  if (stickerMatches.length === 0) {
+    return { ok: false, reason: "not_found" };
+  }
+
+  const typeMatches = stickerMatches.filter((tube) => sampleTypeKey(tube) === selected);
+  if (typeMatches.length === 0) {
+    const actualType = sampleTypeKey(stickerMatches[0]);
+    return { ok: false, reason: "wrong_type", actualType };
+  }
+
+  const tube = typeMatches[0];
   const typeKey = sampleTypeKey(tube);
-  if (typeKey !== selected) return { ok: false, reason: "wrong_type" };
-
-  const sampleUid = normalizeBarcode(tube.sample_uid) || barcode;
+  const tubeScanKey = acceptanceScanKey(parsed.stickerKey, typeKey);
   if (
-    uidSetHas(input.sessionScannedUids, sampleUid) ||
-    uidSetHas(input.alreadyAcceptedUids, sampleUid)
+    uidSetHas(input.sessionScannedKeys, tubeScanKey) ||
+    uidSetHas(input.alreadyAcceptedKeys, tubeScanKey)
   ) {
     return { ok: false, reason: "duplicate" };
   }
@@ -214,5 +239,8 @@ export function evaluateSampleAcceptanceScan(
     tubeId: tube.id,
     sampleUid: tube.sample_uid,
     sampleTypeKey: typeKey,
+    stickerKey: parsed.stickerKey,
+    invoiceNumber: parsed.invoiceNumber,
+    registrationId: tube.registration_id ? String(tube.registration_id) : null,
   };
 }
