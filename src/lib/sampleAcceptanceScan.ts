@@ -1,18 +1,48 @@
-/** Pure helpers for Sample Acceptance barcode scanning with a required sample-type filter. */
+/** Pure helpers for Sample Acceptance barcode scanning with a required tube-type filter. */
 
 export type SampleAcceptanceTubeLike = {
   id: string;
   sample_uid: string;
   sample_type?: string | null;
   tube_type?: string | null;
+  tube_color?: string | null;
 };
 
+/**
+ * Filter key for Sample Acceptance: physical tube / container type
+ * (FLUORIDE, PLAIN, EDTA, URINE CONTAINER…), not matrix (plasma/serum).
+ */
 export function sampleTypeKey(tube: {
   sample_type?: string | null;
   tube_type?: string | null;
 }): string {
-  const raw = String(tube.sample_type || tube.tube_type || "UNKNOWN").trim();
+  const raw = String(tube.tube_type || tube.sample_type || "UNKNOWN").trim();
   return (raw || "UNKNOWN").toUpperCase();
+}
+
+/** Fallback colors when a pending tube has no tube_color set. */
+export const DEFAULT_TUBE_TYPE_COLORS: Record<string, string> = {
+  FLUORIDE: "grey",
+  PLAIN: "red",
+  EDTA: "purple",
+  LAVENDER: "lavender",
+  RED: "red",
+  GREY: "grey",
+  GRAY: "grey",
+  GREEN: "green",
+  BLUE: "blue",
+  "URINE CONTAINER": "red",
+  "URINE CONTAINER (NON-STERILE)": "red",
+  "URINE CONTAINER (STERILE)": "red",
+};
+
+export function tubeTypeColor(
+  tube: { tube_type?: string | null; tube_color?: string | null },
+): string | null {
+  const fromTube = String(tube.tube_color ?? "").trim();
+  if (fromTube) return fromTube;
+  const key = sampleTypeKey(tube);
+  return DEFAULT_TUBE_TYPE_COLORS[key] || null;
 }
 
 export type SampleAcceptanceTypeOption = {
@@ -22,8 +52,8 @@ export type SampleAcceptanceTypeOption = {
 };
 
 /**
- * Distinct sample types currently pending acceptance, with a representative
- * tube color taken from the first pending tube of that type.
+ * Distinct tube types currently pending acceptance, with a representative
+ * tube color (from the tube row, or a known default for that tube type).
  */
 export function pendingSampleTypeOptions(
   tubes: Array<{
@@ -38,12 +68,12 @@ export function pendingSampleTypeOptions(
     const existing = byType.get(key);
     if (existing) {
       existing.count += 1;
+      if (!existing.tubeColor) existing.tubeColor = tubeTypeColor(tube);
       continue;
     }
-    const color = String(tube.tube_color ?? "").trim();
     byType.set(key, {
       key,
-      tubeColor: color || null,
+      tubeColor: tubeTypeColor(tube),
       count: 1,
     });
   }

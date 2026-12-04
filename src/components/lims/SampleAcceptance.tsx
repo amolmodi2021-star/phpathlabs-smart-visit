@@ -276,7 +276,7 @@ const SampleAcceptance = () => {
     return (data || []) as unknown as SampleTubeRow[];
   }, []);
 
-  /** Only sample types that currently have collected tubes waiting for acceptance. */
+  /** Only tube types (FLUORIDE/PLAIN/EDTA/…) with collected tubes waiting for acceptance. */
   const pendingSampleTypes = useMemo(
     () => pendingSampleTypeOptions(collectedTubes),
     [collectedTubes],
@@ -508,7 +508,7 @@ const SampleAcceptance = () => {
 
     if (!result.ok) {
       if (result.reason === "no_sample_type") {
-        toast.error("Select a sample type before scanning");
+        toast.error("Select a tube type before scanning");
         focusScanInput();
         return;
       }
@@ -526,7 +526,7 @@ const SampleAcceptance = () => {
       if (result.reason === "wrong_type") {
         const tube = pendingByUid[normalizeBarcode(raw)];
         const actual = tube ? sampleTypeKey(tube) : "UNKNOWN";
-        toast.error(`Wrong sample type: expected ${scanSampleType}, got ${actual}`);
+        toast.error(`Wrong tube type: expected ${scanSampleType}, got ${actual}`);
         setSearch("");
         setDebouncedSearch("");
         focusScanInput();
@@ -864,7 +864,7 @@ const SampleAcceptance = () => {
           }}
           disabled={pendingSampleTypes.length === 0}
         >
-          <SelectTrigger className="w-[240px]" aria-label="Sample type filter">
+          <SelectTrigger className="w-[280px]" aria-label="Tube type filter">
             {selectedSampleTypeOption ? (
               <span className="flex items-center gap-2 truncate">
                 <SampleTypeColorDot color={selectedSampleTypeOption.tubeColor} />
@@ -874,7 +874,7 @@ const SampleAcceptance = () => {
                 </span>
               </span>
             ) : (
-              <SelectValue placeholder="Sample type (required)" />
+              <SelectValue placeholder="Tube type (required)" />
             )}
           </SelectTrigger>
           <SelectContent>

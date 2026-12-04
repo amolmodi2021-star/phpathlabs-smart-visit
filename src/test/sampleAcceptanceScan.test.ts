@@ -5,48 +5,83 @@ import {
   normalizeBarcode,
   pendingSampleTypeOptions,
   sampleTypeKey,
+  tubeTypeColor,
 } from "@/lib/sampleAcceptanceScan";
 
-const serum = {
-  id: "tube-serum-1",
+const plain = {
+  id: "tube-plain-1",
   sample_uid: "S26060400001",
-  sample_type: "Serum",
-  tube_type: "RED",
-  tube_color: "red",
+  sample_type: "SERUM",
+  tube_type: "PLAIN",
+  tube_color: "RED",
+};
+
+const fluoride = {
+  id: "tube-fluoride-1",
+  sample_uid: "S26060400002",
+  sample_type: "PLASMA",
+  tube_type: "FLUORIDE",
+  tube_color: "GREY",
 };
 
 const edta = {
   id: "tube-edta-1",
-  sample_uid: "S26060400002",
-  sample_type: "EDTA Whole Blood",
-  tube_type: "LAVENDER",
-  tube_color: "lavender",
+  sample_uid: "S26060400003",
+  sample_type: "WHOLE BLOOD",
+  tube_type: "EDTA",
+  tube_color: "PURPLE",
+};
+
+const urine = {
+  id: "tube-urine-1",
+  sample_uid: "S26060400004",
+  sample_type: "URINE",
+  tube_type: "URINE CONTAINER (NON-STERILE)",
+  tube_color: "RED",
 };
 
 const pendingByUid = {
-  [normalizeBarcode(serum.sample_uid)]: serum,
+  [normalizeBarcode(plain.sample_uid)]: plain,
+  [normalizeBarcode(fluoride.sample_uid)]: fluoride,
   [normalizeBarcode(edta.sample_uid)]: edta,
+  [normalizeBarcode(urine.sample_uid)]: urine,
 };
 
 describe("sampleTypeKey", () => {
-  it("uppercases sample_type and falls back to tube_type / UNKNOWN", () => {
-    expect(sampleTypeKey({ sample_type: "Serum", tube_type: "RED" })).toBe("SERUM");
-    expect(sampleTypeKey({ sample_type: null, tube_type: "lavender" })).toBe("LAVENDER");
+  it("uses tube_type (FLUORIDE/PLAIN/EDTA), not plasma/serum matrix", () => {
+    expect(sampleTypeKey(plain)).toBe("PLAIN");
+    expect(sampleTypeKey(fluoride)).toBe("FLUORIDE");
+    expect(sampleTypeKey(edta)).toBe("EDTA");
+    expect(sampleTypeKey(urine)).toBe("URINE CONTAINER (NON-STERILE)");
+    expect(sampleTypeKey({ sample_type: "SERUM", tube_type: null })).toBe("SERUM");
     expect(sampleTypeKey({ sample_type: "  ", tube_type: null })).toBe("UNKNOWN");
   });
 });
 
+describe("tubeTypeColor", () => {
+  it("prefers tube_color and falls back for fluoride grey / plain red", () => {
+    expect(tubeTypeColor(fluoride)).toBe("GREY");
+    expect(tubeTypeColor(plain)).toBe("RED");
+    expect(tubeTypeColor({ tube_type: "FLUORIDE", tube_color: null })).toBe("grey");
+    expect(tubeTypeColor({ tube_type: "PLAIN", tube_color: "" })).toBe("red");
+  });
+});
+
 describe("pendingSampleTypeOptions", () => {
-  it("lists only types present in pending tubes, with color and count", () => {
+  it("lists only pending tube types with color and count", () => {
     expect(
       pendingSampleTypeOptions([
-        serum,
-        { ...serum, id: "tube-serum-2", sample_uid: "S26060400003" },
+        plain,
+        { ...plain, id: "tube-plain-2", sample_uid: "S26060400005" },
+        fluoride,
         edta,
+        urine,
       ]),
     ).toEqual([
-      { key: "EDTA WHOLE BLOOD", tubeColor: "lavender", count: 1 },
-      { key: "SERUM", tubeColor: "red", count: 2 },
+      { key: "EDTA", tubeColor: "PURPLE", count: 1 },
+      { key: "FLUORIDE", tubeColor: "GREY", count: 1 },
+      { key: "PLAIN", tubeColor: "RED", count: 2 },
+      { key: "URINE CONTAINER (NON-STERILE)", tubeColor: "RED", count: 1 },
     ]);
   });
 
@@ -67,31 +102,31 @@ describe("looksLikeSampleBarcode", () => {
 });
 
 describe("evaluateSampleAcceptanceScan", () => {
-  it("requires a sample type before scanning", () => {
+  it("requires a tube type before scanning", () => {
     const result = evaluateSampleAcceptanceScan({
-      barcode: serum.sample_uid,
+      barcode: plain.sample_uid,
       selectedSampleType: "",
       pendingByUid,
     });
     expect(result).toEqual({ ok: false, reason: "no_sample_type" });
   });
 
-  it("accepts only a tube that matches the selected sample type", () => {
+  it("accepts only a tube that matches the selected tube type", () => {
     const ok = evaluateSampleAcceptanceScan({
-      barcode: serum.sample_uid,
-      selectedSampleType: "SERUM",
+      barcode: plain.sample_uid,
+      selectedSampleType: "PLAIN",
       pendingByUid,
     });
     expect(ok).toEqual({
       ok: true,
-      tubeId: serum.id,
-      sampleUid: serum.sample_uid,
-      sampleTypeKey: "SERUM",
+      tubeId: plain.id,
+      sampleUid: plain.sample_uid,
+      sampleTypeKey: "PLAIN",
     });
 
     const wrong = evaluateSampleAcceptanceScan({
-      barcode: serum.sample_uid,
-      selectedSampleType: "EDTA WHOLE BLOOD",
+      barcode: plain.sample_uid,
+      selectedSampleType: "FLUORIDE",
       pendingByUid,
     });
     expect(wrong).toEqual({ ok: false, reason: "wrong_type" });
@@ -99,18 +134,18 @@ describe("evaluateSampleAcceptanceScan", () => {
 
   it("rejects duplicate session or already-accepted scans", () => {
     const session = evaluateSampleAcceptanceScan({
-      barcode: serum.sample_uid,
-      selectedSampleType: "SERUM",
+      barcode: plain.sample_uid,
+      selectedSampleType: "PLAIN",
       pendingByUid,
-      sessionScannedUids: new Set([normalizeBarcode(serum.sample_uid)]),
+      sessionScannedUids: new Set([normalizeBarcode(plain.sample_uid)]),
     });
     expect(session).toEqual({ ok: false, reason: "duplicate" });
 
     const accepted = evaluateSampleAcceptanceScan({
-      barcode: serum.sample_uid,
-      selectedSampleType: "SERUM",
+      barcode: plain.sample_uid,
+      selectedSampleType: "PLAIN",
       pendingByUid,
-      alreadyAcceptedUids: [normalizeBarcode(serum.sample_uid)],
+      alreadyAcceptedUids: [normalizeBarcode(plain.sample_uid)],
     });
     expect(accepted).toEqual({ ok: false, reason: "duplicate" });
   });
@@ -118,7 +153,7 @@ describe("evaluateSampleAcceptanceScan", () => {
   it("returns not_found for unknown barcodes when a type is selected", () => {
     const result = evaluateSampleAcceptanceScan({
       barcode: "S26999999999",
-      selectedSampleType: "SERUM",
+      selectedSampleType: "PLAIN",
       pendingByUid,
     });
     expect(result).toEqual({ ok: false, reason: "not_found" });
