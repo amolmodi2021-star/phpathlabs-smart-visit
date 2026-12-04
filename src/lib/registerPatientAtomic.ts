@@ -7,6 +7,7 @@ import {
   sumPaymentEntries,
 } from "@/lib/billPayment";
 import { cancelOrphanDuplicateHomeVisits } from "@/lib/homeVisitDuplicates";
+import { ensureRegistrationSampleTubes } from "@/lib/ensureRegistrationSampleTubes";
 
 export interface AtomicRegistrationInput {
   registration: Record<string, any>;
@@ -102,6 +103,16 @@ export async function registerPatientAtomic(input: AtomicRegistrationInput): Pro
       await cancelOrphanDuplicateHomeVisits(input.homeVisitId);
     } catch (e) {
       console.warn("Could not cancel duplicate pending home visits:", e);
+    }
+  }
+
+  // Heal any billed leaf that the atomic insert omitted from sample_tubes (non-fatal).
+  const regId = data?.id as string | undefined;
+  if (regId && (input.tubes?.length ?? 0) > 0) {
+    try {
+      await ensureRegistrationSampleTubes(regId);
+    } catch (e) {
+      console.warn("Could not ensure sample tubes after registration:", e);
     }
   }
 

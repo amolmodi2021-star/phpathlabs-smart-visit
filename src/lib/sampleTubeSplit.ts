@@ -96,6 +96,9 @@ export async function splitSampleTubeForPartialCollection(args: {
   }
   const newSuffix = nextLaterSuffix(suffixes, tube.suffix);
 
+  const originalTestIds = allIds;
+  const originalTestNames = allNames;
+
   const { error: updErr } = await supabase
     .from("sample_tubes" as any)
     .update({
@@ -106,8 +109,21 @@ export async function splitSampleTubeForPartialCollection(args: {
     .in("status", ["pending", "deferred"]);
   if (updErr) throw updErr;
 
+  const restoreOriginalCoverage = async () => {
+    await supabase
+      .from("sample_tubes" as any)
+      .update({
+        test_ids: originalTestIds,
+        test_names: originalTestNames,
+      })
+      .eq("id", tube.id);
+  };
+
   const { data: uidRes, error: uidErr } = await supabase.rpc("generate_sample_uid");
-  if (uidErr) throw uidErr;
+  if (uidErr) {
+    await restoreOriginalCoverage();
+    throw uidErr;
+  }
 
   const insertRow = {
     sample_uid: uidRes,
@@ -128,7 +144,10 @@ export async function splitSampleTubeForPartialCollection(args: {
     .insert(insertRow)
     .select("*")
     .maybeSingle();
-  if (insErr) throw insErr;
+  if (insErr) {
+    await restoreOriginalCoverage();
+    throw insErr;
+  }
 
   const collectTube: SampleTubeLike = {
     ...tube,
