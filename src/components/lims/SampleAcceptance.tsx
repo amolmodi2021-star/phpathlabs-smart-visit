@@ -123,6 +123,8 @@ const SampleAcceptance = () => {
   const [scanSampleType, setScanSampleType] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const sessionScannedUidsRef = useRef<Set<string>>(new Set());
+  const autoScanTimerRef = useRef<number | null>(null);
+  const scanInFlightRef = useRef(false);
 
   const focusScanInput = useCallback(() => {
     requestAnimationFrame(() => {
@@ -131,10 +133,21 @@ const SampleAcceptance = () => {
     });
   }, []);
 
+  const clearAutoScanTimer = useCallback(() => {
+    if (autoScanTimerRef.current != null) {
+      window.clearTimeout(autoScanTimerRef.current);
+      autoScanTimerRef.current = null;
+    }
+  }, []);
+
   const handleSearch = (val: string) => {
     setSearch(val);
     clearTimeout((window as any).__saSearchTimeout);
-    (window as any).__saSearchTimeout = setTimeout(() => setDebouncedSearch(val), 400);
+    clearAutoScanTimer();
+    // Keep text search for names/invoices; barcodes are accepted via Enter / auto-scan.
+    if (!looksLikeSampleBarcode(val)) {
+      (window as any).__saSearchTimeout = setTimeout(() => setDebouncedSearch(val), 400);
+    }
   };
 
   // Reset accepted lazy-load window whenever search or tab changes
@@ -498,9 +511,15 @@ const SampleAcceptance = () => {
     }
   };
 
-  const handleBarcodeScan = (raw: string) => {
+  const handleBarcodeScan = async (raw: string) => {
+    const barcode = String(raw ?? "").trim();
+    if (!barcode || scanInFlightRef.current || acceptMutation.isPending) {
+      focusScanInput();
+      return;
+    }
+
     const result = evaluateSampleAcceptanceScan({
-      barcode: raw,
+      barcode,
       selectedSampleType: scanSampleType,
       pendingByUid,
       sessionScannedUids: sessionScannedUidsRef.current,
@@ -517,14 +536,14 @@ const SampleAcceptance = () => {
         return;
       }
       if (result.reason === "duplicate") {
-        toast.error(`Duplicate: ${normalizeBarcode(raw)} already scanned`);
+        toast.error(`Duplicate: ${normalizeBarcode(barcode)} already scanned`);
         setSearch("");
         setDebouncedSearch("");
         focusScanInput();
         return;
       }
       if (result.reason === "wrong_type") {
-        const tube = pendingByUid[normalizeBarcode(raw)];
+        const tube = pendingByUid[normalizeBarcode(barcode)];
         const actual = tube ? sampleTypeKey(tube) : "UNKNOWN";
         toast.error(`Wrong tube type: expected ${scanSampleType}, got ${actual}`);
         setSearch("");
@@ -532,7 +551,7 @@ const SampleAcceptance = () => {
         focusScanInput();
         return;
       }
-      toast.error(`Sample not found: ${normalizeBarcode(raw)}`);
+      toast.error(`Sample not found: ${normalizeBarcode(barcode)}`);
       setSearch("");
       setDebouncedSearch("");
       focusScanInput();
@@ -548,16 +567,54 @@ const SampleAcceptance = () => {
       return;
     }
 
+    // Ensure we have registration fields needed for analyzer orders (scan may hit a lean stub).
+    let reg = match.reg;
+    if (!reg?.invoice_number) {
+      const { data: fullReg, error } = await supabase
+        .from("patient_registrations" as any)
+        .select(REG_LIST_SELECT)
+        .eq("id", match.tube.registration_id)
+        .maybeSingle();
+      if (error || !fullReg) {
+        toast.error(error?.message || `Registration not found for ${result.sampleUid}`);
+        setSearch("");
+        setDebouncedSearch("");
+        focusScanInput();
+        return;
+      }
+      reg = fullReg;
+    }
+
+    scanInFlightRef.current = true;
     sessionScannedUidsRef.current.add(normalizeBarcode(result.sampleUid));
+    clearAutoScanTimer();
+    clearTimeout((window as any).__saSearchTimeout);
     setSearch("");
     setDebouncedSearch("");
-    toast.info(`Scanned: ${result.sampleUid} → Accepting…`);
-    acceptMutation.mutate({
-      reg: match.reg,
-      tubeIds: [result.tubeId],
-      scannedUids: [result.sampleUid],
-    });
+    toast.info(`Scanned: ${result.sampleUid} (${result.sampleTypeKey}) → Accepting…`);
+    acceptMutation.mutate(
+      {
+        reg,
+        tubeIds: [result.tubeId],
+        scannedUids: [result.sampleUid],
+      },
+      {
+        onSettled: () => {
+          scanInFlightRef.current = false;
+          focusScanInput();
+        },
+      },
+    );
     focusScanInput();
+  };
+
+  const queueBarcodeAutoAccept = (raw: string) => {
+    clearAutoScanTimer();
+    if (!looksLikeSampleBarcode(raw)) return;
+    autoScanTimerRef.current = window.setTimeout(() => {
+      autoScanTimerRef.current = null;
+      void handleBarcodeScan(raw);
+    }, 120);
   };
 
   const printAllForReg = async (reg: any, status: "collected" | "accepted") => {
@@ -901,16 +958,27 @@ const SampleAcceptance = () => {
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input
             ref={searchRef}
-            placeholder="Scan barcode or search by name, mobile, invoice…"
+            placeholder={
+              scanSampleType
+                ? `Scan ${scanSampleType} barcode to accept…`
+                : "Select tube type, then scan barcode to accept…"
+            }
             value={search}
-            onChange={(e) => handleSearch(e.target.value)}
+            onChange={(e) => {
+              const val = e.target.value;
+              handleSearch(val);
+              // Wedge scanners that do not send Enter: accept once the full barcode is in.
+              queueBarcodeAutoAccept(val);
+            }}
             onKeyDown={(e) => {
               if (e.key !== "Enter") return;
               e.preventDefault();
-              const val = search.trim();
+              // Read from the input node — scanner Enter often arrives before React state catches up.
+              const val = (e.currentTarget.value || search).trim();
               if (!val) return;
+              clearAutoScanTimer();
               if (looksLikeSampleBarcode(val)) {
-                handleBarcodeScan(val);
+                void handleBarcodeScan(val);
               } else {
                 setDebouncedSearch(val);
               }

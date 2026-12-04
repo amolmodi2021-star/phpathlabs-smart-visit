@@ -91,9 +91,11 @@ describe("pendingSampleTypeOptions", () => {
 });
 
 describe("looksLikeSampleBarcode", () => {
-  it("matches S###### sample UIDs and long numeric payloads", () => {
-    expect(looksLikeSampleBarcode("S26060400001")).toBe(true);
+  it("matches full S + 10–11 digit sample UIDs, not mid-scan partials", () => {
+    expect(looksLikeSampleBarcode("S26120400017")).toBe(true);
     expect(looksLikeSampleBarcode("s26060400001")).toBe(true);
+    expect(looksLikeSampleBarcode("S261204")).toBe(false);
+    expect(looksLikeSampleBarcode("26120400017")).toBe(true);
     expect(looksLikeSampleBarcode("2606040001")).toBe(true);
     expect(looksLikeSampleBarcode("John")).toBe(false);
     expect(looksLikeSampleBarcode("INV123")).toBe(false);
