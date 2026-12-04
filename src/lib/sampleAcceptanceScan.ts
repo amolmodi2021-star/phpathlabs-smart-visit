@@ -85,14 +85,15 @@ export function normalizeBarcode(raw: string | null | undefined): string {
 }
 
 /**
- * Sample stickers use `S` + date/seq (e.g. S26060400001).
+ * Sample stickers use `S` + 11-digit date/seq (e.g. S26120400017).
+ * Require enough digits so a mid-scan partial (S261204…) is not treated as complete.
  * Some scanners / legacy labels emit long numeric payloads.
  */
 export function looksLikeSampleBarcode(raw: string | null | undefined): boolean {
   const b = normalizeBarcode(raw);
   if (!b) return false;
-  if (/^S\d{6,}$/.test(b)) return true;
-  if (/^\d{8,}$/.test(b)) return true;
+  if (/^S\d{10,}$/.test(b)) return true;
+  if (/^\d{10,}$/.test(b)) return true;
   return false;
 }
 
