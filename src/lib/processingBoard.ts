@@ -69,9 +69,28 @@ export type ProcessingMachineSection = {
   tubes: ProcessingTubeCard[];
 };
 
+export type ProcessingOutsourcedLine = {
+  tubeId: string;
+  registrationId: string;
+  invoiceNumber: string;
+  patientLabel: string;
+  ageGender: string;
+  sampleId: string;
+  tubeType: string;
+  tubeColor: string | null;
+  testId: string;
+  testName: string;
+  labName: string;
+  outsourceStatus: string;
+  acceptedAt: string | null;
+  isRepeat: boolean;
+};
+
 export type ProcessingBoard = {
   machines: ProcessingMachineSection[];
+  outsourced: ProcessingOutsourcedLine[];
   totalTubes: number;
+  totalOutsourced: number;
   totalMachinesWithWork: number;
 };
 
@@ -260,6 +279,8 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
   for (const label of hier) {
     byMachine.set(label, []);
   }
+  const outsourced: ProcessingOutsourcedLine[] = [];
+  const outsourcedKeys = new Set<string>();
 
   for (const tube of tubes) {
     if (String(tube.status || "") !== "accepted") continue;
@@ -284,6 +305,7 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
     const invoice = String(reg.invoice_number || "");
     const sampleId = sampleIdForTube(invoice, tube.suffix);
     const testIds = (Array.isArray(tube.test_ids) ? tube.test_ids : []).filter(Boolean);
+    const colorName = tubeTypeColor(tube);
 
     const buckets = new Map<string, MachineBucket>();
 
@@ -293,12 +315,45 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
       if (testIsRepeat && !includeRepeat) continue;
 
       const testInfo = testsMap[testId] || {};
-      // Outsourced work is not part of bench machine routing
-      if (testInfo.is_outsourced) continue;
+      const snip = snipsByRegTest.get(`${reg.id}||${testId}`);
+      // Master outsourced OR manually transferred (snip) → Outsourced section, not machines
+      const isOutsourced = !!testInfo.is_outsourced || !!snip;
+      if (isOutsourced) {
+        const pending = testHasPendingResults({
+          registrationId: reg.id,
+          testId,
+          testsMap,
+          testParamsMap,
+          patientResults,
+          snip,
+        });
+        if (!pending) continue;
+        const snipKey = `${reg.id}||${testId}||${sampleId}`;
+        if (outsourcedKeys.has(snipKey)) continue;
+        outsourcedKeys.add(snipKey);
+        outsourced.push({
+          tubeId: String(tube.id),
+          registrationId: reg.id,
+          invoiceNumber: invoice,
+          patientLabel: patientDisplayName(reg),
+          ageGender: formatAgeGender(reg.dob, reg.gender, reg.age_text),
+          sampleId,
+          tubeType: sampleTypeKey(tube),
+          tubeColor: colorName,
+          testId,
+          testName: String(testInfo.test_name || testId),
+          labName: String(
+            snip?.outsourced_lab_name || testInfo.outsourced_caption || "Outsourced",
+          ),
+          outsourceStatus: String(snip?.outsource_status || "pending"),
+          acceptedAt: tube.accepted_at || null,
+          isRepeat: testIsRepeat,
+        });
+        continue;
+      }
 
       const instrumentRaw = String(testInfo.instrument_name || "").trim();
       const label = resolveHierarchyMachine(instrumentRaw, hier);
-      const snip = snipsByRegTest.get(`${reg.id}||${testId}`);
       const pending = testHasPendingResults({
         registrationId: reg.id,
         testId,
@@ -364,7 +419,6 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
       interfaceLogs,
     });
 
-    const colorName = tubeTypeColor(tube);
     const card: ProcessingTubeCard = {
       tubeId: String(tube.id),
       registrationId: reg.id,
@@ -394,18 +448,23 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
     byMachine.get(currentMachine)!.push(card);
   }
 
-  // Sort tubes within each machine: earliest accepted first
-  for (const list of byMachine.values()) {
-    list.sort((a, b) => {
-      const aa = a.acceptedAt || "";
-      const bb = b.acceptedAt || "";
-      if (aa !== bb) return aa.localeCompare(bb);
-      return a.invoiceNumber.localeCompare(b.invoiceNumber);
-    });
-  }
+  // Older invoices first (invoice numbers ascend chronologically for PHPL)
+  const byInvoiceAsc = <T extends { invoiceNumber: string; sampleId?: string }>(a: T, b: T) => {
+    const inv = a.invoiceNumber.localeCompare(b.invoiceNumber);
+    if (inv !== 0) return inv;
+    return String(a.sampleId || "").localeCompare(String(b.sampleId || ""));
+  };
 
-  // Emit sections in hierarchy order; include empty machines that are in hierarchy
-  // only when they have work OR we want to show structure — show only with work.
+  for (const list of byMachine.values()) {
+    list.sort(byInvoiceAsc);
+  }
+  outsourced.sort((a, b) => {
+    const inv = byInvoiceAsc(a, b);
+    if (inv !== 0) return inv;
+    return a.testName.localeCompare(b.testName);
+  });
+
+  // Emit sections in hierarchy order; show only machines with work.
   const machines: ProcessingMachineSection[] = [];
   const seen = new Set<string>();
   for (const label of hier) {
@@ -422,7 +481,9 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
   const totalTubes = machines.reduce((s, m) => s + m.tubes.length, 0);
   return {
     machines,
+    outsourced,
     totalTubes,
+    totalOutsourced: outsourced.length,
     totalMachinesWithWork: machines.length,
   };
 }

@@ -45,6 +45,7 @@ import {
 import type {
   ProcessingInterfaceStatus,
   ProcessingMachineSection,
+  ProcessingOutsourcedLine,
   ProcessingTubeCard,
 } from "@/lib/processingBoard";
 
@@ -268,7 +269,9 @@ const Processing = () => {
 
   const board = boardPayload?.board ?? {
     machines: [] as ProcessingMachineSection[],
+    outsourced: [] as ProcessingOutsourcedLine[],
     totalTubes: 0,
+    totalOutsourced: 0,
     totalMachinesWithWork: 0,
   };
 
@@ -279,8 +282,14 @@ const Processing = () => {
 
   const filteredMachines = useMemo(() => {
     if (machineFilter === "all") return board.machines;
+    if (machineFilter === "OUTSOURCED") return [];
     return board.machines.filter((m) => m.machineName === machineFilter);
   }, [board.machines, machineFilter]);
+
+  const filteredOutsourced = useMemo(() => {
+    if (machineFilter !== "all" && machineFilter !== "OUTSOURCED") return [];
+    return board.outsourced;
+  }, [board.outsourced, machineFilter]);
 
   const openResults = (invoice: string) => {
     setSearchParams({ tab: "results", q: invoice }, { replace: true });
@@ -334,6 +343,9 @@ const Processing = () => {
                   {name}
                 </SelectItem>
               ))}
+              {board.outsourced.length > 0 && (
+                <SelectItem value="OUTSOURCED">Outsourced tests</SelectItem>
+              )}
             </SelectContent>
           </Select>
         </div>
@@ -366,6 +378,9 @@ const Processing = () => {
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Badge variant="secondary">{board.totalTubes} tubes in queue</Badge>
         <Badge variant="outline">{filteredMachines.length} machines</Badge>
+        {filteredOutsourced.length > 0 && (
+          <Badge variant="outline">{filteredOutsourced.length} outsourced</Badge>
+        )}
         {capped && (
           <span className="text-xs text-amber-700">
             Showing first {PROCESSING_CANDIDATE_CAP} of {totalCandidates} candidates
@@ -378,7 +393,7 @@ const Processing = () => {
           <Loader2 className="h-4 w-4 animate-spin" />
           Loading processing queue…
         </div>
-      ) : filteredMachines.length === 0 ? (
+      ) : filteredMachines.length === 0 && filteredOutsourced.length === 0 ? (
         <p className="text-sm text-muted-foreground py-10 text-center">
           No accepted tubes waiting for machine processing in this filter.
         </p>
@@ -420,6 +435,105 @@ const Processing = () => {
               </Collapsible>
             );
           })}
+
+          {filteredOutsourced.length > 0 && (
+            <Collapsible
+              open={openMachines.OUTSOURCED ?? true}
+              onOpenChange={(v) =>
+                setOpenMachines((prev) => ({ ...prev, OUTSOURCED: v }))
+              }
+              className="border rounded-lg bg-background"
+            >
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b bg-muted/30">
+                <CollapsibleTrigger className="flex items-center gap-2 text-left font-medium text-sm group">
+                  <ChevronDown
+                    className={`h-4 w-4 transition-transform ${
+                      openMachines.OUTSOURCED ?? true ? "" : "-rotate-90"
+                    }`}
+                  />
+                  Outsourced tests
+                </CollapsibleTrigger>
+                <Badge variant="secondary" className="text-[10px]">
+                  {filteredOutsourced.length} test
+                  {filteredOutsourced.length === 1 ? "" : "s"}
+                </Badge>
+              </div>
+              <CollapsibleContent>
+                <div>
+                  {filteredOutsourced.map((row) => {
+                    const hex = getTubeColorHex(row.tubeColor);
+                    return (
+                      <div
+                        key={`${row.tubeId}||${row.testId}`}
+                        className="flex flex-wrap items-start gap-3 px-3 py-2.5 border-b last:border-b-0"
+                        style={
+                          hex
+                            ? {
+                                borderLeftWidth: 4,
+                                borderLeftColor: hex,
+                                borderLeftStyle: "solid",
+                              }
+                            : undefined
+                        }
+                      >
+                        <div className="flex items-center gap-2 min-w-[140px]">
+                          <TubeColorDot color={row.tubeColor} />
+                          <div>
+                            <div className="text-sm font-medium font-mono">{row.sampleId}</div>
+                            <div className="text-[11px] text-muted-foreground uppercase tracking-wide">
+                              {row.tubeType}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex-1 min-w-[160px]">
+                          <div className="text-sm font-medium">
+                            {row.patientLabel}
+                            {row.isRepeat && (
+                              <Badge
+                                variant="outline"
+                                className="ml-1.5 text-[10px] h-4 px-1"
+                              >
+                                Repeat
+                              </Badge>
+                            )}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            {row.invoiceNumber}
+                            {row.ageGender ? ` · ${row.ageGender}` : ""}
+                          </div>
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            <Badge variant="secondary" className="text-[10px] font-normal">
+                              {row.testName}
+                            </Badge>
+                          </div>
+                        </div>
+                        <div className="min-w-[160px] space-y-1">
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] font-medium border-amber-300 text-amber-900 bg-amber-50"
+                          >
+                            {row.labName}
+                          </Badge>
+                          <div className="text-[11px] text-muted-foreground capitalize">
+                            {row.outsourceStatus.replace(/_/g, " ")}
+                          </div>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-7 gap-1 text-xs"
+                          onClick={() => openResults(row.invoiceNumber)}
+                        >
+                          Results
+                          <ExternalLink className="h-3 w-3" />
+                        </Button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          )}
         </div>
       )}
     </div>

@@ -359,6 +359,149 @@ describe("buildProcessingBoard", () => {
     expect(board.machines[0].machineName).toBe("BioRad D-10");
     expect(hierarchyIndex("BioRad D-10", custom)).toBe(0);
   });
+
+  it("sorts tubes under a machine by ascending invoice number", () => {
+    const older = { ...baseReg, id: "reg-old", invoice_number: "2612050001" };
+    const newer = { ...baseReg, id: "reg-new", invoice_number: "2612050009" };
+    const board = buildProcessingBoard({
+      registrations: [newer, older],
+      tubes: [
+        { ...tube, id: "t-new", registration_id: "reg-new", test_ids: [testSysmex] },
+        { ...tube, id: "t-old", registration_id: "reg-old", test_ids: [testSysmex] },
+      ],
+      patientResults: [],
+      testsMap,
+      testParamsMap,
+      hierarchy: hier,
+    });
+    expect(board.machines[0].machineName).toBe("Sysmex XP-300");
+    expect(board.machines[0].tubes.map((t) => t.invoiceNumber)).toEqual([
+      "2612050001",
+      "2612050009",
+    ]);
+  });
+
+  it("routes master-outsourced tests to Outsourced section with lab caption", () => {
+    const outId = "test-out";
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [{ ...tube, test_ids: [testSysmex, outId] }],
+      patientResults: [],
+      testsMap: {
+        ...testsMap,
+        [outId]: {
+          test_name: "Double Marker",
+          instrument_name: "Sysmex XP-300",
+          is_outsourced: true,
+          outsourced_caption: "Referral Lab XYZ",
+        },
+      },
+      testParamsMap: {
+        ...testParamsMap,
+        [outId]: [
+          {
+            is_subheader: false,
+            report_test_parameters: {
+              id: "p-out",
+              is_calculated: false,
+              calculation_formula: [],
+            },
+          },
+        ],
+      },
+      hierarchy: hier,
+    });
+
+    expect(board.machines).toHaveLength(1);
+    expect(board.machines[0].machineName).toBe("Sysmex XP-300");
+    expect(board.machines[0].tubes[0].pendingTests.map((t) => t.testId)).toEqual([
+      testSysmex,
+    ]);
+    expect(board.totalOutsourced).toBe(1);
+    expect(board.outsourced[0].testName).toBe("Double Marker");
+    expect(board.outsourced[0].labName).toBe("Referral Lab XYZ");
+  });
+
+  it("routes manually outsourced (snip) tests away from the machine to Outsourced", () => {
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [{ ...tube, test_ids: [testThermo, testSysmex] }],
+      patientResults: [],
+      testsMap,
+      testParamsMap,
+      snips: [
+        {
+          registration_id: regId,
+          test_id: testThermo,
+          outsource_status: "sent",
+          outsourced_lab_name: "Metropol",
+          result_mode: "manual",
+        },
+      ],
+      hierarchy: hier,
+    });
+
+    // Thermo was snipped → not under Thermo; tube waits at Sysmex only
+    expect(board.machines).toHaveLength(1);
+    expect(board.machines[0].machineName).toBe("Sysmex XP-300");
+    expect(board.machines[0].tubes[0].pendingTests.map((t) => t.testId)).toEqual([
+      testSysmex,
+    ]);
+    expect(board.outsourced).toHaveLength(1);
+    expect(board.outsourced[0].testId).toBe(testThermo);
+    expect(board.outsourced[0].labName).toBe("Metropol");
+    expect(board.outsourced[0].outsourceStatus).toBe("sent");
+  });
+
+  it("sorts outsourced lines by ascending invoice after machines", () => {
+    const older = { ...baseReg, id: "reg-old", invoice_number: "2612040001" };
+    const newer = { ...baseReg, id: "reg-new", invoice_number: "2612050002" };
+    const outId = "test-out";
+    const board = buildProcessingBoard({
+      registrations: [newer, older],
+      tubes: [
+        {
+          ...tube,
+          id: "t-new",
+          registration_id: "reg-new",
+          test_ids: [outId],
+        },
+        {
+          ...tube,
+          id: "t-old",
+          registration_id: "reg-old",
+          test_ids: [outId],
+        },
+      ],
+      patientResults: [],
+      testsMap: {
+        [outId]: {
+          test_name: "Hb Electrophoresis",
+          is_outsourced: true,
+          outsourced_caption: "Specialty Lab",
+        },
+      },
+      testParamsMap: {
+        [outId]: [
+          {
+            is_subheader: false,
+            report_test_parameters: {
+              id: "p-hb",
+              is_calculated: false,
+              calculation_formula: [],
+            },
+          },
+        ],
+      },
+      hierarchy: hier,
+    });
+    expect(board.totalTubes).toBe(0);
+    expect(board.machines).toHaveLength(0);
+    expect(board.outsourced.map((o) => o.invoiceNumber)).toEqual([
+      "2612040001",
+      "2612050002",
+    ]);
+  });
 });
 
 describe("testHasPendingResults", () => {
