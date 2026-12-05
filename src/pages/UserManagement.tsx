@@ -100,6 +100,7 @@ const ALL_TABS = [
       { key: "doctor_approval", label: "Doctor Approval" },
       { key: "dispatch", label: "Dispatch" },
       { key: "workflow", label: "Workflow" },
+      { key: "processing", label: "Processing" },
       { key: "cbc", label: "CBC" },
       { key: "dr_cbc", label: "Dr. CBC" },
       { key: "due_payments", label: "Due Payments" },

@@ -16,6 +16,7 @@ import { getAllowedSections } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { fetchWorkflowPendingCount } from "@/lib/workflowFetch";
+import { fetchProcessingTubeCount } from "@/lib/processingFetch";
 import { addDaysToDayString, localDayString } from "@/lib/workflowWorksheet";
 import { LimsTabActiveContext } from "@/lib/limsTabActive";
 
@@ -36,6 +37,7 @@ const TAB_LOADERS: Record<string, TabLoader> = {
   doctor_approval: () => import("@/components/lims/DoctorApproval"),
   dispatch: () => import("@/components/lims/Dispatch"),
   workflow: () => import("@/components/lims/Workflow"),
+  processing: () => import("@/components/lims/Processing"),
   cbc: () => import("@/components/lims/CbcTab"),
   dr_cbc: () => import("@/components/lims/DrCbcTab"),
   due_payments: () => import("@/components/lims/DuePayments"),
@@ -86,6 +88,7 @@ const allLimsTabs = [
   { key: "doctor_approval", label: "Doctor Approval" },
   { key: "dispatch", label: "Dispatch" },
   { key: "workflow", label: "Workflow" },
+  { key: "processing", label: "Processing" },
   { key: "cbc", label: "CBC" },
   { key: "dr_cbc", label: "Dr. CBC" },
   { key: "due_payments", label: "Due Payments" },
@@ -252,6 +255,7 @@ const Lims = () => {
     ? activeTab
     : (visibleTabs[0]?.key ?? "register");
   const workflowTabVisible = visibleTabs.some((t) => t.key === "workflow");
+  const processingTabVisible = visibleTabs.some((t) => t.key === "processing");
 
   const { data: workflowBadgeCount } = useQuery({
     queryKey: ["workflow_badge_count"],
@@ -263,6 +267,19 @@ const Lims = () => {
       });
     },
     enabled: workflowTabVisible,
+    staleTime: 60_000,
+  });
+
+  const { data: processingBadgeCount } = useQuery({
+    queryKey: ["processing_badge_count"],
+    queryFn: () => {
+      const today = localDayString();
+      return fetchProcessingTubeCount({
+        acceptedFromDay: addDaysToDayString(today, -1),
+        acceptedToDay: today,
+      });
+    },
+    enabled: processingTabVisible,
     staleTime: 60_000,
   });
 
@@ -340,6 +357,11 @@ const Lims = () => {
               {t.key === "workflow" && typeof workflowBadgeCount === "number" && workflowBadgeCount > 0 && (
                 <Badge variant="secondary" className="h-5 min-w-5 px-1.5 text-[10px] font-mono">
                   {workflowBadgeCount > 999 ? "999+" : workflowBadgeCount}
+                </Badge>
+              )}
+              {t.key === "processing" && typeof processingBadgeCount === "number" && processingBadgeCount > 0 && (
+                <Badge variant="secondary" className="h-5 min-w-5 px-1.5 text-[10px] font-mono">
+                  {processingBadgeCount > 999 ? "999+" : processingBadgeCount}
                 </Badge>
               )}
             </TabsTrigger>

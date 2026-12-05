@@ -1,0 +1,308 @@
+// @vitest-environment node
+import { describe, it, expect } from "vitest";
+import {
+  buildProcessingBoard,
+  testHasPendingResults,
+} from "@/lib/processingBoard";
+import {
+  DEFAULT_PROCESSING_MACHINE_HIERARCHY,
+  resolveHierarchyMachine,
+  hierarchyIndex,
+  parseProcessingHierarchy,
+  mergeDiscoveredMachines,
+  OTHERS_MACHINE_LABEL,
+} from "@/lib/processingHierarchy";
+
+describe("resolveHierarchyMachine", () => {
+  const hier = DEFAULT_PROCESSING_MACHINE_HIERARCHY;
+
+  it("maps Sysmex / XP-300 aliases to Sysmex XP-300", () => {
+    expect(resolveHierarchyMachine("Sysmex", hier)).toBe("Sysmex XP-300");
+    expect(resolveHierarchyMachine("XP-300", hier)).toBe("Sysmex XP-300");
+    expect(resolveHierarchyMachine("Sysmex XP-300", hier)).toBe("Sysmex XP-300");
+  });
+
+  it("maps Maglumi / Snibe aliases", () => {
+    expect(resolveHierarchyMachine("Maglumi", hier)).toBe("Snibe Maglumi");
+    expect(resolveHierarchyMachine("Snibe", hier)).toBe("Snibe Maglumi");
+  });
+
+  it("maps BioRad D-10 and Thermo aliases", () => {
+    expect(resolveHierarchyMachine("BioRad", hier)).toBe("BioRad D-10");
+    expect(resolveHierarchyMachine("D-10", hier)).toBe("BioRad D-10");
+    expect(resolveHierarchyMachine("Thermo", hier)).toBe("Thermo Scientific");
+    expect(resolveHierarchyMachine("Indiko", hier)).toBe("Thermo Scientific");
+  });
+
+  it("sends unknown instruments to Others", () => {
+    expect(resolveHierarchyMachine("Mystery Box", hier)).toBe(OTHERS_MACHINE_LABEL);
+    expect(resolveHierarchyMachine("", hier)).toBe(OTHERS_MACHINE_LABEL);
+  });
+});
+
+describe("parseProcessingHierarchy / merge", () => {
+  it("falls back to default on empty", () => {
+    expect(parseProcessingHierarchy("")).toEqual(DEFAULT_PROCESSING_MACHINE_HIERARCHY);
+    expect(parseProcessingHierarchy("not-json")).toEqual(DEFAULT_PROCESSING_MACHINE_HIERARCHY);
+  });
+
+  it("keeps Others at the end", () => {
+    const parsed = parseProcessingHierarchy(JSON.stringify(["A", "Others", "B"]));
+    expect(parsed[parsed.length - 1]).toBe(OTHERS_MACHINE_LABEL);
+    expect(parsed.filter((x) => x === OTHERS_MACHINE_LABEL)).toHaveLength(1);
+  });
+
+  it("merges only truly new discovered machines", () => {
+    const merged = mergeDiscoveredMachines(
+      ["Thermo Scientific", "Sysmex XP-300", "Others"],
+      ["Sysmex", "Brand New Analyzer"],
+    );
+    expect(merged).toContain("Brand New Analyzer");
+    expect(merged.filter((m) => m === "Sysmex").length).toBe(0);
+    expect(merged[merged.length - 1]).toBe(OTHERS_MACHINE_LABEL);
+  });
+});
+
+describe("buildProcessingBoard", () => {
+  const hier = DEFAULT_PROCESSING_MACHINE_HIERARCHY;
+  const regId = "reg-1";
+  const tubeId = "tube-1";
+  const testThermo = "test-urea";
+  const testSysmex = "test-cbc";
+  const testBiorad = "test-hba1c";
+  const paramUrea = "p-urea";
+  const paramWbc = "p-wbc";
+  const paramHba = "p-hba";
+
+  const baseReg = {
+    id: regId,
+    invoice_number: "2612050001",
+    patient_name: "Demo Patient",
+    title: "Mr.",
+    gender: "Male",
+    dob: "1990-01-01",
+    age_text: "36 Y",
+    status: "sample_accepted",
+    bill_cancelled: false,
+    cancelled_tests: [],
+    repeat_tests: [],
+  };
+
+  const tube = {
+    id: tubeId,
+    registration_id: regId,
+    status: "accepted",
+    accepted_at: "2026-12-05T08:00:00.000Z",
+    suffix: "A",
+    sample_type: "Whole Blood",
+    tube_type: "EDTA",
+    tube_color: "purple",
+    sample_uid: "S2612050001A",
+    test_ids: [testThermo, testSysmex, testBiorad],
+  };
+
+  const testsMap = {
+    [testThermo]: {
+      test_name: "Urea",
+      instrument_name: "Thermo Scientific",
+      is_outsourced: false,
+    },
+    [testSysmex]: {
+      test_name: "CBC",
+      instrument_name: "Sysmex XP-300",
+      is_outsourced: false,
+    },
+    [testBiorad]: {
+      test_name: "HbA1c",
+      instrument_name: "BioRad D-10",
+      is_outsourced: false,
+    },
+  };
+
+  function paramMap(testId: string, paramId: string, name: string) {
+    return {
+      [testId]: [
+        {
+          test_id: testId,
+          parameter_id: paramId,
+          display_order: 1,
+          is_subheader: false,
+          report_test_parameters: {
+            id: paramId,
+            param_code: name,
+            parameter_name: name,
+            unit: "",
+            is_calculated: false,
+            calculation_formula: [],
+            send_for_interface: true,
+          },
+        },
+      ],
+    };
+  }
+
+  const testParamsMap = {
+    ...paramMap(testThermo, paramUrea, "Urea"),
+    ...paramMap(testSysmex, paramWbc, "WBC"),
+    ...paramMap(testBiorad, paramHba, "HbA1c"),
+  };
+
+  it("lists a multi-machine tube only under the highest-priority pending machine", () => {
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [tube],
+      patientResults: [],
+      testsMap,
+      testParamsMap,
+      hierarchy: hier,
+    });
+
+    expect(board.totalTubes).toBe(1);
+    expect(board.machines).toHaveLength(1);
+    expect(board.machines[0].machineName).toBe("Thermo Scientific");
+    const card = board.machines[0].tubes[0];
+    expect(card.lastProcessedMachine).toBeNull();
+    expect(card.nextMachines).toEqual(["Sysmex XP-300", "BioRad D-10"]);
+    expect(card.tubeType).toBe("EDTA");
+    expect(card.tubeColor).toBe("purple");
+  });
+
+  it("moves tube to next machine and shows last processed after Thermo results", () => {
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [tube],
+      patientResults: [
+        {
+          registration_id: regId,
+          test_id: testThermo,
+          parameter_id: paramUrea,
+          status: "entered",
+          result_value: "28",
+        },
+      ],
+      testsMap,
+      testParamsMap,
+      hierarchy: hier,
+    });
+
+    expect(board.machines).toHaveLength(1);
+    expect(board.machines[0].machineName).toBe("Sysmex XP-300");
+    const card = board.machines[0].tubes[0];
+    expect(card.lastProcessedMachine).toBe("Thermo Scientific");
+    expect(card.nextMachines).toEqual(["BioRad D-10"]);
+  });
+
+  it("shows only the single required machine when tube needs one analyzer", () => {
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [
+        {
+          ...tube,
+          test_ids: [testSysmex],
+        },
+      ],
+      patientResults: [],
+      testsMap,
+      testParamsMap,
+      hierarchy: hier,
+    });
+
+    expect(board.machines).toHaveLength(1);
+    expect(board.machines[0].machineName).toBe("Sysmex XP-300");
+    expect(board.machines[0].tubes[0].lastProcessedMachine).toBeNull();
+    expect(board.machines[0].tubes[0].nextMachines).toEqual([]);
+  });
+
+  it("drops the tube when all machines are done", () => {
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [tube],
+      patientResults: [
+        {
+          registration_id: regId,
+          test_id: testThermo,
+          parameter_id: paramUrea,
+          status: "entered",
+          result_value: "28",
+        },
+        {
+          registration_id: regId,
+          test_id: testSysmex,
+          parameter_id: paramWbc,
+          status: "entered",
+          result_value: "7.1",
+        },
+        {
+          registration_id: regId,
+          test_id: testBiorad,
+          parameter_id: paramHba,
+          status: "entered",
+          result_value: "5.4",
+        },
+      ],
+      testsMap,
+      testParamsMap,
+      hierarchy: hier,
+    });
+    expect(board.totalTubes).toBe(0);
+    expect(board.machines).toHaveLength(0);
+  });
+
+  it("ignores non-accepted tubes", () => {
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [{ ...tube, status: "collected" }],
+      patientResults: [],
+      testsMap,
+      testParamsMap,
+      hierarchy: hier,
+    });
+    expect(board.totalTubes).toBe(0);
+  });
+
+  it("respects custom hierarchy order", () => {
+    const custom = ["BioRad D-10", "Sysmex XP-300", "Thermo Scientific", "Others"];
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [tube],
+      patientResults: [],
+      testsMap,
+      testParamsMap,
+      hierarchy: custom,
+    });
+    expect(board.machines[0].machineName).toBe("BioRad D-10");
+    expect(hierarchyIndex("BioRad D-10", custom)).toBe(0);
+  });
+});
+
+describe("testHasPendingResults", () => {
+  it("returns false when all params entered", () => {
+    expect(
+      testHasPendingResults({
+        registrationId: "r1",
+        testId: "t1",
+        testsMap: { t1: { is_outsourced: false } },
+        testParamsMap: {
+          t1: [
+            {
+              is_subheader: false,
+              report_test_parameters: {
+                id: "p1",
+                is_calculated: false,
+                calculation_formula: [],
+              },
+            },
+          ],
+        },
+        patientResults: [
+          {
+            registration_id: "r1",
+            test_id: "t1",
+            parameter_id: "p1",
+            status: "entered",
+          },
+        ],
+      }),
+    ).toBe(false);
+  });
+});

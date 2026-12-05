@@ -9,6 +9,7 @@ import HistoricalTrendsSettings from "@/components/lims/HistoricalTrendsSettings
 import OpenAiSettingsPanel from "@/components/lims/OpenAiSettingsPanel";
 import SampleCollectionReminderSettings from "@/components/lims/SampleCollectionReminderSettings";
 import GoogleReviewSettings from "@/components/lims/GoogleReviewSettings";
+import ProcessingMachineSettings from "@/components/lims/ProcessingMachineSettings";
 import { getLegacyImportJob, subscribeLegacyImportJob } from "@/lib/legacyImportJob";
 
 const LimsSettings = () => {
@@ -19,6 +20,7 @@ const LimsSettings = () => {
         <TabsTrigger value="invoice_designer">Invoice Designer</TabsTrigger>
         <TabsTrigger value="pickup">Pickup Points</TabsTrigger>
         <TabsTrigger value="channels">Channels</TabsTrigger>
+        <TabsTrigger value="processing_machines">Processing Machines</TabsTrigger>
         <TabsTrigger value="sample_reminder">Sample Reminder</TabsTrigger>
         <TabsTrigger value="google_review">Google Review</TabsTrigger>
         <TabsTrigger value="historical_trends">Historical Trends</TabsTrigger>
@@ -43,6 +45,9 @@ const LimsSettings = () => {
       </TabsContent>
       <TabsContent value="channels" forceMount className="data-[state=inactive]:hidden">
         <ChannelManager />
+      </TabsContent>
+      <TabsContent value="processing_machines" forceMount className="data-[state=inactive]:hidden">
+        <ProcessingMachineSettings />
       </TabsContent>
       <TabsContent value="sample_reminder" forceMount className="data-[state=inactive]:hidden">
         <SampleCollectionReminderSettings />
