@@ -35,6 +35,8 @@ export const DEFAULT_TUBE_TYPE_COLORS: Record<string, string> = {
   GRAY: "grey",
   GREEN: "green",
   BLUE: "blue",
+  "SODIUM CITRATE": "sky blue",
+  CITRATE: "sky blue",
   "URINE CONTAINER": "red",
   "URINE CONTAINER (NON-STERILE)": "red",
   "URINE CONTAINER (STERILE)": "red",

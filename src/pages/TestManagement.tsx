@@ -28,6 +28,7 @@ import ReportParameters from "@/pages/ReportParameters";
 import ReportDepartments from "@/pages/ReportDepartments";
 import MasterLookupSettings from "@/components/MasterLookupSettings";
 import MasterLookupSelect from "@/components/MasterLookupSelect";
+import { getTubeColorHex } from "@/lib/tubeColors";
 
 const INCENTIVE_PASSWORD = "9819111107";
 const PAGE_SIZE = MASTER_LIST_PAGE_SIZE;
@@ -41,18 +42,9 @@ const defaultForm = {
   is_active: true, fit_to_page: false, dedicated_page: false,
 };
 
-const TUBE_COLOR_MAP: Record<string, string> = {
-  red: "#e53e3e", purple: "#9f7aea", lavender: "#b794f4", yellow: "#ecc94b",
-  green: "#48bb78", blue: "#4299e1", gray: "#a0aec0", grey: "#a0aec0",
-  gold: "#d69e2e", orange: "#ed8936", pink: "#ed64a6", black: "#1a202c",
-  white: "#ffffff", "light blue": "#63b3ed",
-};
-
 function TubeColorDot({ color }: { color: string }) {
-  const c = color.toLowerCase().trim();
-  const hex = TUBE_COLOR_MAP[c] || c;
-  const isValid = hex.startsWith("#") || hex.startsWith("rgb") || TUBE_COLOR_MAP[c];
-  if (!isValid) return null;
+  const hex = getTubeColorHex(color);
+  if (!hex) return null;
   return (
     <span
       className="inline-block w-6 h-6 rounded-full border-2 border-muted-foreground/30 flex-shrink-0"

@@ -32,6 +32,7 @@ import { ensureRegistrationSampleTubes } from "@/lib/ensureRegistrationSampleTub
 import { enqueuePendingSampleCollectionReminder, getPendingSampleReminderEligibility, loadPendingSampleReminderTemplate, PENDING_SAMPLE_REMINDER_MAX_SENDS } from "@/lib/pendingSampleReminder";
 import { formatAgeGender } from "@/lib/ageGender";
 import { useNewArrivalsBadge } from "@/hooks/useNewArrivalsBadge";
+import { getTubeColorHex } from "@/lib/tubeColors";
 import NewBadge from "./NewBadge";
 
 const LIST_BATCH = 10;
@@ -55,12 +56,6 @@ type OpenRegMeta = {
   completing_phlebo_name: string | null;
   home_visit_id: string | null;
   phlebo_name: string;
-};
-
-const TUBE_COLOR_MAP: Record<string, string> = {
-  red: "#e53e3e", lavender: "#b794f4", purple: "#9f7aea", yellow: "#ecc94b",
-  green: "#48bb78", blue: "#4299e1", grey: "#a0aec0", gray: "#a0aec0",
-  white: "#ffffff", orange: "#ed8936", pink: "#ed64a6", black: "#1a202c",
 };
 
 interface SampleTubeRow {
@@ -685,11 +680,6 @@ const SampleCollection = () => {
     const birth = new Date(dob);
     const now = new Date();
     return `${now.getFullYear() - birth.getFullYear()}`;
-  };
-
-  const getTubeColorHex = (color: string | null) => {
-    if (!color) return undefined;
-    return TUBE_COLOR_MAP[color.toLowerCase().trim()] || color;
   };
 
   // Print barcodes helper - uses shared util

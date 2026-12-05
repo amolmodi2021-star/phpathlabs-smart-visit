@@ -10,6 +10,7 @@ import { Plus, Trash2, Pencil, Check, X, Link, Search } from "lucide-react";
 import { toast } from "sonner";
 import { MASTER_LIST_PAGE_SIZE, pageRange, sanitizeIlike } from "@/lib/masterListPaging";
 import PaginatedTableFooter from "@/components/ui/PaginatedTableFooter";
+import { getTubeColorHex } from "@/lib/tubeColors";
 
 interface CategoryDef {
   key: string;
@@ -249,7 +250,16 @@ function CategorySection({ category, placeholder, mappedTo, mappedTo2 }: { categ
                     <span className="text-muted-foreground text-xs">→ {item.mapped_value}</span>
                   )}
                   {mappedTo2 && item.mapped_value_2 && (
-                    <span className="text-muted-foreground text-xs">| {item.mapped_value_2}</span>
+                    <span className="text-muted-foreground text-xs inline-flex items-center gap-1">
+                      | {item.mapped_value_2}
+                      {!!getTubeColorHex(item.mapped_value_2) && (
+                        <span
+                          className="inline-block w-3.5 h-3.5 rounded-full border border-muted-foreground/40"
+                          style={{ backgroundColor: getTubeColorHex(item.mapped_value_2) }}
+                          title={item.mapped_value_2}
+                        />
+                      )}
+                    </span>
                   )}
                   <button
                     onClick={() => { setEditingId(item.id); setEditValue(item.value); setEditMappedValue(item.mapped_value || ""); setEditMappedValue2(item.mapped_value_2 || ""); }}
