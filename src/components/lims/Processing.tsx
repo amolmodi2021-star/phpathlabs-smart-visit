@@ -8,6 +8,10 @@ import {
   ExternalLink,
   ArrowRight,
   MapPin,
+  Cpu,
+  Inbox,
+  CheckCircle2,
+  Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -38,7 +42,50 @@ import {
   addDaysToDayString,
   localDayString,
 } from "@/lib/workflowWorksheet";
-import type { ProcessingMachineSection, ProcessingTubeCard } from "@/lib/processingBoard";
+import type {
+  ProcessingInterfaceStatus,
+  ProcessingMachineSection,
+  ProcessingTubeCard,
+} from "@/lib/processingBoard";
+
+function InterfaceStatusBadge({
+  status,
+  label,
+}: {
+  status: ProcessingInterfaceStatus;
+  label: string;
+}) {
+  if (status === "processing") {
+    return (
+      <Badge className="gap-1 text-[10px] font-medium bg-sky-100 text-sky-900 hover:bg-sky-100 border border-sky-200">
+        <Cpu className="h-3 w-3" />
+        {label}
+      </Badge>
+    );
+  }
+  if (status === "results_arrived") {
+    return (
+      <Badge className="gap-1 text-[10px] font-medium bg-emerald-100 text-emerald-900 hover:bg-emerald-100 border border-emerald-200">
+        <Inbox className="h-3 w-3" />
+        {label}
+      </Badge>
+    );
+  }
+  if (status === "results_entered") {
+    return (
+      <Badge className="gap-1 text-[10px] font-medium bg-violet-100 text-violet-900 hover:bg-violet-100 border border-violet-200">
+        <CheckCircle2 className="h-3 w-3" />
+        {label}
+      </Badge>
+    );
+  }
+  return (
+    <Badge variant="outline" className="gap-1 text-[10px] font-normal text-muted-foreground">
+      <Clock className="h-3 w-3" />
+      {label}
+    </Badge>
+  );
+}
 
 const TUBE_COLOR_MAP: Record<string, string> = {
   red: "#e53e3e",
@@ -133,12 +180,18 @@ function TubeRow({
         </div>
       </div>
 
-      <div className="min-w-[160px] space-y-1">
+      <div className="min-w-[180px] space-y-1.5">
+        <InterfaceStatusBadge status={tube.interfaceStatus} label={tube.interfaceStatusLabel} />
         {tube.lastProcessedMachine ? (
           <div className="flex items-start gap-1.5 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1">
             <MapPin className="h-3.5 w-3.5 mt-0.5 shrink-0" />
             <span>
               Collect from <span className="font-semibold">{tube.lastProcessedMachine}</span>
+              {tube.lastProcessedOutcome === "results_entered"
+                ? " · results entered"
+                : tube.lastProcessedOutcome === "results_arrived"
+                  ? " · results arrived"
+                  : ""}
             </span>
           </div>
         ) : (
@@ -241,9 +294,12 @@ const Processing = () => {
     <div className="space-y-4">
       <div className="rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
         Tubes appear under the <span className="font-medium text-foreground">next</span> machine
-        in hierarchy only. After results are entered for that machine, the tube moves to the next
-        machine and shows where to collect it from. Change order under Settings → Processing
-        Machines.
+        in hierarchy. Status follows the analyzer interface:{" "}
+        <span className="text-foreground">Waiting</span> →{" "}
+        <span className="text-foreground">Processing in machine</span> (queried) →{" "}
+        <span className="text-foreground">Results arrived</span> →{" "}
+        <span className="text-foreground">Results entered</span> (manual or auto). Then the tube
+        moves to the next machine. Change order under Settings → Processing Machines.
       </div>
 
       <div className="flex flex-wrap items-end gap-3">

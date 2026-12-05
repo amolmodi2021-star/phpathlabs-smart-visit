@@ -165,6 +165,67 @@ describe("buildProcessingBoard", () => {
     expect(card.nextMachines).toEqual(["Sysmex XP-300", "BioRad D-10"]);
     expect(card.tubeType).toBe("EDTA");
     expect(card.tubeColor).toBe("purple");
+    expect(card.interfaceStatus).toBe("waiting");
+  });
+
+  it("shows Processing in machine after interface query", () => {
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [tube],
+      patientResults: [],
+      testsMap,
+      testParamsMap,
+      hierarchy: hier,
+      orders: [
+        {
+          sample_id: "2612050001A",
+          status: "in_progress",
+          tests: [{ code: "UREA", machine_id: "Thermo Scientific", status: "pending" }],
+        },
+      ],
+      interfaceLogs: [
+        {
+          sample_id: "2612050001A",
+          machine_id: "Thermo",
+          event_type: "query_tests",
+          direction: "outgoing",
+        },
+      ],
+    });
+    const card = board.machines[0].tubes[0];
+    expect(card.interfaceStatus).toBe("processing");
+    expect(card.interfaceStatusLabel).toContain("Processing in");
+  });
+
+  it("shows Results arrived when interface posts values still pending entry", () => {
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [tube],
+      patientResults: [
+        {
+          registration_id: regId,
+          test_id: testThermo,
+          parameter_id: paramUrea,
+          status: "pending",
+          result_value: "28",
+          is_from_interface: true,
+          entered_by: "INTERFACE",
+        },
+      ],
+      testsMap,
+      testParamsMap,
+      hierarchy: hier,
+      interfaceLogs: [
+        {
+          sample_id: "2612050001A",
+          machine_id: "Thermo Scientific",
+          event_type: "submit_results",
+          direction: "incoming",
+        },
+      ],
+    });
+    expect(board.machines[0].machineName).toBe("Thermo Scientific");
+    expect(board.machines[0].tubes[0].interfaceStatus).toBe("results_arrived");
   });
 
   it("moves tube to next machine and shows last processed after Thermo results", () => {
@@ -189,7 +250,32 @@ describe("buildProcessingBoard", () => {
     expect(board.machines[0].machineName).toBe("Sysmex XP-300");
     const card = board.machines[0].tubes[0];
     expect(card.lastProcessedMachine).toBe("Thermo Scientific");
+    expect(card.lastProcessedOutcome).toBe("results_entered");
     expect(card.nextMachines).toEqual(["BioRad D-10"]);
+  });
+
+  it("marks last processed as results entered for manual entry", () => {
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [tube],
+      patientResults: [
+        {
+          registration_id: regId,
+          test_id: testThermo,
+          parameter_id: paramUrea,
+          status: "entered",
+          result_value: "28",
+          is_from_interface: false,
+          entered_by: "Lab Tech",
+        },
+      ],
+      testsMap,
+      testParamsMap,
+      hierarchy: hier,
+    });
+    const card = board.machines[0].tubes[0];
+    expect(card.lastProcessedMachine).toBe("Thermo Scientific");
+    expect(card.lastProcessedOutcome).toBe("results_entered");
   });
 
   it("shows only the single required machine when tube needs one analyzer", () => {

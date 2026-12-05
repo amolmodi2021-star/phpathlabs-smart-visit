@@ -30,6 +30,7 @@ import {
   WORKFLOW_SNIP_SELECT,
   WORKFLOW_TEST_SELECT,
 } from "@/lib/workflowFetch";
+import { sampleIdForTube } from "@/lib/limsOrderGeneration";
 
 export const PROCESSING_TUBE_SELECT =
   "id, registration_id, status, accepted_at, suffix, sample_type, tube_type, tube_color, sample_uid, test_ids, test_names";
@@ -44,6 +45,8 @@ export type ProcessingBundle = {
   testParamsMap: Record<string, any[]>;
   snips: any[];
   hierarchy: string[];
+  orders: any[];
+  interfaceLogs: any[];
 };
 
 export async function fetchProcessingHierarchy(): Promise<string[]> {
@@ -107,6 +110,8 @@ export async function fetchProcessingBundle(regIds: string[]): Promise<Processin
       testParamsMap: {},
       snips: [],
       hierarchy,
+      orders: [],
+      interfaceLogs: [],
     };
   }
 
@@ -123,6 +128,36 @@ export async function fetchProcessingBundle(regIds: string[]): Promise<Processin
     ),
     fetchAllByIds<any>("outsourced_test_snips", WORKFLOW_SNIP_SELECT, "registration_id", regIds),
   ]);
+
+  // Interface orders + query/result logs keyed by analyzer sample_id (invoice ± suffix)
+  const sampleIds = new Set<string>();
+  const regsById = new Map(registrations.map((r) => [r.id, r]));
+  for (const tube of tubes) {
+    const reg = regsById.get(tube.registration_id);
+    if (!reg) continue;
+    const invoice = String(reg.invoice_number || "").trim();
+    if (!invoice) continue;
+    sampleIds.add(sampleIdForTube(invoice, tube.suffix));
+    // Also include bare invoice — some machines query without suffix
+    sampleIds.add(invoice);
+  }
+  const sampleIdList = [...sampleIds];
+  const [orders, interfaceLogs] = sampleIdList.length
+    ? await Promise.all([
+        fetchAllByIds<any>(
+          "lims_test_orders",
+          "id, sample_id, status, tests, updated_at",
+          "sample_id",
+          sampleIdList,
+        ),
+        fetchAllByIds<any>(
+          "lims_interface_logs",
+          "id, sample_id, machine_id, direction, event_type, created_at",
+          "sample_id",
+          sampleIdList,
+        ),
+      ])
+    : [[], []];
 
   const testIdSet = new Set<string>();
   for (const tube of tubes) {
@@ -166,6 +201,8 @@ export async function fetchProcessingBundle(regIds: string[]): Promise<Processin
     testParamsMap,
     snips,
     hierarchy,
+    orders,
+    interfaceLogs,
   };
 }
 

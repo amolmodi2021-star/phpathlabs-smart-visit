@@ -17,6 +17,16 @@ import {
   resolveHierarchyMachine,
 } from "@/lib/processingHierarchy";
 import { collectCalcDependencyIds } from "@/lib/workflowWorksheet";
+import {
+  processingStatusLabel,
+  resolveLastProcessedOutcome,
+  resolveProcessingInterfaceStatus,
+  type InterfaceLogLike,
+  type LimsOrderLike,
+  type ProcessingInterfaceStatus,
+} from "@/lib/processingInterfaceStatus";
+
+export type { ProcessingInterfaceStatus };
 
 export type ProcessingPendingTest = {
   testId: string;
@@ -42,6 +52,12 @@ export type ProcessingTubeCard = {
   currentMachine: string;
   /** Previous machine that finished — where staff should collect the tube from. */
   lastProcessedMachine: string | null;
+  /** How the previous machine finished (entered vs arrived). */
+  lastProcessedOutcome: "results_entered" | "results_arrived" | null;
+  /** Interface lifecycle for the current machine. */
+  interfaceStatus: ProcessingInterfaceStatus;
+  /** Human label for interfaceStatus. */
+  interfaceStatusLabel: string;
   /** Pending tests for the current machine only. */
   pendingTests: ProcessingPendingTest[];
   /** Full remaining machine route after current (hierarchy labels). */
@@ -70,6 +86,8 @@ export type ProcessingBuildInput = {
   acceptedFromDay?: string | null;
   acceptedToDay?: string | null;
   includeRepeat?: boolean;
+  orders?: LimsOrderLike[];
+  interfaceLogs?: InterfaceLogLike[];
 };
 
 function dayKey(iso: string | null | undefined): string | null {
@@ -207,6 +225,7 @@ export function testHasPendingResults(opts: {
 type MachineBucket = {
   label: string;
   pending: ProcessingPendingTest[];
+  completedTestIds: string[];
   completed: boolean;
 };
 
@@ -226,6 +245,8 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
     acceptedFromDay,
     acceptedToDay,
     includeRepeat = false,
+    orders = [],
+    interfaceLogs = [],
   } = input;
 
   const hier = hierarchy.length ? hierarchy : DEFAULT_PROCESSING_MACHINE_HIERARCHY;
@@ -289,7 +310,7 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
 
       let bucket = buckets.get(label);
       if (!bucket) {
-        bucket = { label, pending: [], completed: true };
+        bucket = { label, pending: [], completedTestIds: [], completed: true };
         buckets.set(label, bucket);
       }
 
@@ -300,6 +321,8 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
           testName: String(testInfo.test_name || testId),
           instrumentName: instrumentRaw || label,
         });
+      } else {
+        bucket.completedTestIds.push(testId);
       }
     }
 
@@ -318,7 +341,28 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
       .sort((a, b) => hierarchyIndex(b.label, hier) - hierarchyIndex(a.label, hier));
 
     const lastProcessedMachine = completedBefore[0]?.label ?? null;
+    const lastCompletedIds = completedBefore[0]?.completedTestIds || [];
+    const lastProcessedOutcome = lastProcessedMachine
+      ? resolveLastProcessedOutcome({
+          registrationId: reg.id,
+          completedTestIds: lastCompletedIds,
+          testParamsMap,
+          patientResults,
+        })
+      : null;
     const nextMachines = pendingLabels.slice(1);
+    const pendingTests = buckets.get(currentMachine)?.pending || [];
+    const interfaceStatus = resolveProcessingInterfaceStatus({
+      sampleId,
+      currentMachine,
+      hierarchy: hier,
+      registrationId: reg.id,
+      pendingTestIds: pendingTests.map((t) => t.testId),
+      testParamsMap,
+      patientResults,
+      orders,
+      interfaceLogs,
+    });
 
     const colorName = tubeTypeColor(tube);
     const card: ProcessingTubeCard = {
@@ -337,7 +381,10 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
       isRepeat: regIsRepeat,
       currentMachine,
       lastProcessedMachine,
-      pendingTests: buckets.get(currentMachine)?.pending || [],
+      lastProcessedOutcome,
+      interfaceStatus,
+      interfaceStatusLabel: processingStatusLabel(interfaceStatus, currentMachine),
+      pendingTests,
       nextMachines,
     };
 
