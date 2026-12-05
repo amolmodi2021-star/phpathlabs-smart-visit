@@ -228,7 +228,12 @@ const Processing = () => {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [machineFilter, setMachineFilter] = useState<string>("all");
   const [includeRepeat, setIncludeRepeat] = useState(false);
-  const [openMachines, setOpenMachines] = useState<Record<string, boolean>>({});
+  /** Accordion: only one section open at a time; null = all collapsed. */
+  const [openSection, setOpenSection] = useState<string | null>(null);
+
+  const toggleSection = (id: string) => {
+    setOpenSection((prev) => (prev === id ? null : id));
+  };
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(search.trim()), 350);
@@ -400,14 +405,12 @@ const Processing = () => {
       ) : (
         <div className="space-y-3">
           {filteredMachines.map((machine) => {
-            const open = openMachines[machine.machineName] ?? true;
+            const open = openSection === machine.machineName;
             return (
               <Collapsible
                 key={machine.machineName}
                 open={open}
-                onOpenChange={(v) =>
-                  setOpenMachines((prev) => ({ ...prev, [machine.machineName]: v }))
-                }
+                onOpenChange={() => toggleSection(machine.machineName)}
                 className="border rounded-lg bg-background"
               >
                 <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b bg-muted/30">
@@ -438,17 +441,15 @@ const Processing = () => {
 
           {filteredOutsourced.length > 0 && (
             <Collapsible
-              open={openMachines.OUTSOURCED ?? true}
-              onOpenChange={(v) =>
-                setOpenMachines((prev) => ({ ...prev, OUTSOURCED: v }))
-              }
+              open={openSection === "OUTSOURCED"}
+              onOpenChange={() => toggleSection("OUTSOURCED")}
               className="border rounded-lg bg-background"
             >
               <div className="flex flex-wrap items-center gap-2 px-3 py-2 border-b bg-muted/30">
                 <CollapsibleTrigger className="flex items-center gap-2 text-left font-medium text-sm group">
                   <ChevronDown
                     className={`h-4 w-4 transition-transform ${
-                      openMachines.OUTSOURCED ?? true ? "" : "-rotate-90"
+                      openSection === "OUTSOURCED" ? "" : "-rotate-90"
                     }`}
                   />
                   Outsourced tests
