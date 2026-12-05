@@ -25,6 +25,7 @@ import { printBarcodes } from "@/lib/barcodePrint";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { useNewArrivalsBadge } from "@/hooks/useNewArrivalsBadge";
 import { createLimsOrdersForAcceptedTubes } from "@/lib/limsOrderGeneration";
+import { applyRepeatCollectionForTests } from "@/lib/repeatCollection";
 import { shortIdsKey } from "@/lib/queryKeys";
 import {
   acceptanceScanKey,
@@ -514,7 +515,6 @@ const SampleAcceptance = () => {
           if (id) tests.push({ test_id: id, test_name: names[i] || "" });
         });
       }
-      const { applyRepeatCollectionForTests } = await import("@/lib/repeatCollection");
       await applyRepeatCollectionForTests(reg.id, tests, {
         remarks: `Repeat Collection: ${remarks}`,
       });

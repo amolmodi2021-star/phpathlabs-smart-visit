@@ -48,6 +48,7 @@ import { propagateRegistrationChange } from "@/lib/limsPropagation";
 import { fetchDoctorApprovalCandidateIds, fetchFilteredSortedIds } from "@/lib/limsPendingCandidates";
 import { fetchAllByIds } from "@/lib/fetchAllRows";
 import { PATIENT_RESULTS_SELECT_DOCTOR } from "@/lib/patientResultsSelect";
+import { applyRepeatCollectionForTests } from "@/lib/repeatCollection";
 import { shortIdsKey } from "@/lib/queryKeys";
 import { readLimsPageSize, type LimsPageSize } from "@/lib/limsListPrefs";
 import SyncingOverlay from "./SyncingOverlay";
@@ -967,7 +968,6 @@ const DoctorApproval = () => {
   const requestRepeatCollection = async (regId: string, testId: string, testName: string) => {
     setActionKey(`${regId}||${testId}||repeat`);
     try {
-      const { applyRepeatCollectionForTests } = await import("@/lib/repeatCollection");
       await applyRepeatCollectionForTests(regId, [{ test_id: testId, test_name: testName }]);
       toast.success(`Repeat sample collection requested for ${testName}`);
       invalidateAll();
