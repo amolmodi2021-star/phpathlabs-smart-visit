@@ -247,6 +247,11 @@ const Lims = () => {
   const visibleTabs = useMemo(() => {
     if (allowedKey === "*") return [...allLimsTabs];
     const keys = new Set(allowedKey.split(",").filter(Boolean));
+    // Soft-enable Processing for roles that already have Workflow (migration
+    // also injects this into app_roles; Users can still toggle explicitly).
+    if (keys.has("workflow") && !keys.has("processing")) {
+      keys.add("processing");
+    }
     return allLimsTabs.filter((t) => keys.has(t.key));
   }, [allowedKey]);
   const visibleTabKeys = useMemo(() => visibleTabs.map((t) => t.key), [visibleTabs]);
