@@ -1,8 +1,8 @@
 /**
- * Processing board: accepted tubes routed to the next machine in hierarchy.
- * A tube appears under only one machine at a time (highest-priority pending).
- * When that machine's results are done, the tube moves to the next machine
- * and shows lastProcessedMachine so staff know where the tube physically is.
+ * Processing board: accepted tubes routed by machine hierarchy.
+ * A tube is listed under every machine that still has pending work for it
+ * (including Others for blank/unknown instruments), so no pending test is hidden.
+ * lastProcessedMachine / nextMachines still reflect hierarchy around that section.
  */
 
 import { sampleIdForTube } from "@/lib/limsOrderGeneration";
@@ -249,8 +249,8 @@ type MachineBucket = {
 };
 
 /**
- * Build machine → tubes board. Each tube is listed under exactly one machine:
- * the highest-priority hierarchy machine that still has pending work for that tube.
+ * Build machine → tubes board. Each tube is listed under every hierarchy
+ * machine that still has pending work (Others for unmatched instruments).
  */
 export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoard {
   const {
@@ -388,64 +388,68 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
 
     if (pendingLabels.length === 0) continue;
 
-    const currentMachine = pendingLabels[0];
-    const currentIdx = hierarchyIndex(currentMachine, hier);
+    // List under every pending machine so blank/unknown instruments (Others)
+    // and lower-priority benches are never hidden behind higher ones.
+    for (let i = 0; i < pendingLabels.length; i++) {
+      const currentMachine = pendingLabels[i];
+      const currentIdx = hierarchyIndex(currentMachine, hier);
 
-    const completedBefore = [...buckets.values()]
-      .filter((b) => b.completed && hierarchyIndex(b.label, hier) < currentIdx)
-      .sort((a, b) => hierarchyIndex(b.label, hier) - hierarchyIndex(a.label, hier));
+      const completedBefore = [...buckets.values()]
+        .filter((b) => b.completed && hierarchyIndex(b.label, hier) < currentIdx)
+        .sort((a, b) => hierarchyIndex(b.label, hier) - hierarchyIndex(a.label, hier));
 
-    const lastProcessedMachine = completedBefore[0]?.label ?? null;
-    const lastCompletedIds = completedBefore[0]?.completedTestIds || [];
-    const lastProcessedOutcome = lastProcessedMachine
-      ? resolveLastProcessedOutcome({
-          registrationId: reg.id,
-          completedTestIds: lastCompletedIds,
-          testParamsMap,
-          patientResults,
-        })
-      : null;
-    const nextMachines = pendingLabels.slice(1);
-    const pendingTests = buckets.get(currentMachine)?.pending || [];
-    const interfaceStatus = resolveProcessingInterfaceStatus({
-      sampleId,
-      currentMachine,
-      hierarchy: hier,
-      registrationId: reg.id,
-      pendingTestIds: pendingTests.map((t) => t.testId),
-      testParamsMap,
-      patientResults,
-      orders,
-      interfaceLogs,
-    });
+      const lastProcessedMachine = completedBefore[0]?.label ?? null;
+      const lastCompletedIds = completedBefore[0]?.completedTestIds || [];
+      const lastProcessedOutcome = lastProcessedMachine
+        ? resolveLastProcessedOutcome({
+            registrationId: reg.id,
+            completedTestIds: lastCompletedIds,
+            testParamsMap,
+            patientResults,
+          })
+        : null;
+      const nextMachines = pendingLabels.slice(i + 1);
+      const pendingTests = buckets.get(currentMachine)?.pending || [];
+      const interfaceStatus = resolveProcessingInterfaceStatus({
+        sampleId,
+        currentMachine,
+        hierarchy: hier,
+        registrationId: reg.id,
+        pendingTestIds: pendingTests.map((t) => t.testId),
+        testParamsMap,
+        patientResults,
+        orders,
+        interfaceLogs,
+      });
 
-    const card: ProcessingTubeCard = {
-      tubeId: String(tube.id),
-      registrationId: reg.id,
-      invoiceNumber: invoice,
-      patientLabel: patientDisplayName(reg),
-      ageGender: formatAgeGender(reg.dob, reg.gender, reg.age_text),
-      sampleId,
-      sampleUid: String(tube.sample_uid || ""),
-      tubeType: sampleTypeKey(tube),
-      tubeColor: colorName,
-      tubeColorName: colorName,
-      sampleType: String(tube.sample_type || "").trim(),
-      acceptedAt: tube.accepted_at || null,
-      isRepeat: regIsRepeat,
-      currentMachine,
-      lastProcessedMachine,
-      lastProcessedOutcome,
-      interfaceStatus,
-      interfaceStatusLabel: processingStatusLabel(interfaceStatus, currentMachine),
-      pendingTests,
-      nextMachines,
-    };
+      const card: ProcessingTubeCard = {
+        tubeId: String(tube.id),
+        registrationId: reg.id,
+        invoiceNumber: invoice,
+        patientLabel: patientDisplayName(reg),
+        ageGender: formatAgeGender(reg.dob, reg.gender, reg.age_text),
+        sampleId,
+        sampleUid: String(tube.sample_uid || ""),
+        tubeType: sampleTypeKey(tube),
+        tubeColor: colorName,
+        tubeColorName: colorName,
+        sampleType: String(tube.sample_type || "").trim(),
+        acceptedAt: tube.accepted_at || null,
+        isRepeat: regIsRepeat,
+        currentMachine,
+        lastProcessedMachine,
+        lastProcessedOutcome,
+        interfaceStatus,
+        interfaceStatusLabel: processingStatusLabel(interfaceStatus, currentMachine),
+        pendingTests,
+        nextMachines,
+      };
 
-    if (!byMachine.has(currentMachine)) {
-      byMachine.set(currentMachine, []);
+      if (!byMachine.has(currentMachine)) {
+        byMachine.set(currentMachine, []);
+      }
+      byMachine.get(currentMachine)!.push(card);
     }
-    byMachine.get(currentMachine)!.push(card);
   }
 
   // Older invoices first (invoice numbers ascend chronologically for PHPL)
@@ -478,11 +482,14 @@ export function buildProcessingBoard(input: ProcessingBuildInput): ProcessingBoa
     machines.push({ machineName: label, tubes: tubesFor });
   }
 
-  const totalTubes = machines.reduce((s, m) => s + m.tubes.length, 0);
+  const uniqueTubeIds = new Set<string>();
+  for (const m of machines) {
+    for (const t of m.tubes) uniqueTubeIds.add(t.tubeId);
+  }
   return {
     machines,
     outsourced,
-    totalTubes,
+    totalTubes: uniqueTubeIds.size,
     totalOutsourced: outsourced.length,
     totalMachinesWithWork: machines.length,
   };

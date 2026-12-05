@@ -147,7 +147,7 @@ describe("buildProcessingBoard", () => {
     ...paramMap(testBiorad, paramHba, "HbA1c"),
   };
 
-  it("lists a multi-machine tube only under the highest-priority pending machine", () => {
+  it("lists a multi-machine tube under every pending machine including lower priority", () => {
     const board = buildProcessingBoard({
       registrations: [baseReg],
       tubes: [tube],
@@ -158,14 +158,24 @@ describe("buildProcessingBoard", () => {
     });
 
     expect(board.totalTubes).toBe(1);
-    expect(board.machines).toHaveLength(1);
-    expect(board.machines[0].machineName).toBe("Thermo Scientific");
-    const card = board.machines[0].tubes[0];
-    expect(card.lastProcessedMachine).toBeNull();
-    expect(card.nextMachines).toEqual(["Sysmex XP-300", "BioRad D-10"]);
-    expect(card.tubeType).toBe("EDTA");
-    expect(card.tubeColor).toBe("purple");
-    expect(card.interfaceStatus).toBe("waiting");
+    expect(board.machines.map((m) => m.machineName)).toEqual([
+      "Thermo Scientific",
+      "Sysmex XP-300",
+      "BioRad D-10",
+    ]);
+    const thermo = board.machines[0].tubes[0];
+    expect(thermo.lastProcessedMachine).toBeNull();
+    expect(thermo.nextMachines).toEqual(["Sysmex XP-300", "BioRad D-10"]);
+    expect(thermo.pendingTests.map((t) => t.testId)).toEqual([testThermo]);
+    expect(thermo.tubeType).toBe("EDTA");
+    expect(thermo.tubeColor).toBe("purple");
+    expect(thermo.interfaceStatus).toBe("waiting");
+    expect(board.machines[1].tubes[0].pendingTests.map((t) => t.testId)).toEqual([
+      testSysmex,
+    ]);
+    expect(board.machines[2].tubes[0].pendingTests.map((t) => t.testId)).toEqual([
+      testBiorad,
+    ]);
   });
 
   it("shows Processing in machine after interface query", () => {
@@ -228,7 +238,7 @@ describe("buildProcessingBoard", () => {
     expect(board.machines[0].tubes[0].interfaceStatus).toBe("results_arrived");
   });
 
-  it("moves tube to next machine and shows last processed after Thermo results", () => {
+  it("keeps remaining machines listed after Thermo results with last-processed hint", () => {
     const board = buildProcessingBoard({
       registrations: [baseReg],
       tubes: [tube],
@@ -246,8 +256,10 @@ describe("buildProcessingBoard", () => {
       hierarchy: hier,
     });
 
-    expect(board.machines).toHaveLength(1);
-    expect(board.machines[0].machineName).toBe("Sysmex XP-300");
+    expect(board.machines.map((m) => m.machineName)).toEqual([
+      "Sysmex XP-300",
+      "BioRad D-10",
+    ]);
     const card = board.machines[0].tubes[0];
     expect(card.lastProcessedMachine).toBe("Thermo Scientific");
     expect(card.lastProcessedOutcome).toBe("results_entered");
@@ -358,6 +370,51 @@ describe("buildProcessingBoard", () => {
     });
     expect(board.machines[0].machineName).toBe("BioRad D-10");
     expect(hierarchyIndex("BioRad D-10", custom)).toBe(0);
+  });
+
+  it("routes blank/unknown instrument tests to Others so nothing is missed", () => {
+    const hbsag = "test-hbsag";
+    const board = buildProcessingBoard({
+      registrations: [baseReg],
+      tubes: [
+        {
+          ...tube,
+          test_ids: [testThermo, hbsag],
+        },
+      ],
+      patientResults: [],
+      testsMap: {
+        ...testsMap,
+        [hbsag]: {
+          test_name: "HBsAg",
+          instrument_name: "",
+          is_outsourced: false,
+        },
+      },
+      testParamsMap: {
+        ...testParamsMap,
+        [hbsag]: [
+          {
+            is_subheader: false,
+            report_test_parameters: {
+              id: "p-hbsag",
+              is_calculated: false,
+              calculation_formula: [],
+            },
+          },
+        ],
+      },
+      hierarchy: hier,
+    });
+
+    expect(board.totalTubes).toBe(1);
+    expect(board.machines.map((m) => m.machineName)).toEqual([
+      "Thermo Scientific",
+      "Others",
+    ]);
+    const others = board.machines.find((m) => m.machineName === "Others");
+    expect(others?.tubes[0].pendingTests.map((t) => t.testName)).toEqual(["HBsAg"]);
+    expect(others?.tubes[0].invoiceNumber).toBe("2612050001");
   });
 
   it("sorts tubes under a machine by ascending invoice number", () => {

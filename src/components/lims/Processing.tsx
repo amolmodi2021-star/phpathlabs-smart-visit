@@ -307,13 +307,14 @@ const Processing = () => {
   return (
     <div className="space-y-4">
       <div className="rounded-md border bg-muted/20 px-3 py-2 text-xs text-muted-foreground">
-        Tubes appear under the <span className="font-medium text-foreground">next</span> machine
-        in hierarchy. Status follows the analyzer interface:{" "}
+        Pending tests appear under their machine in hierarchy order (blank/unknown instruments
+        under <span className="font-medium text-foreground">Others</span>). Status follows the
+        analyzer interface:{" "}
         <span className="text-foreground">Waiting</span> →{" "}
         <span className="text-foreground">Processing in machine</span> (queried) →{" "}
         <span className="text-foreground">Results arrived</span> →{" "}
-        <span className="text-foreground">Results entered</span> (manual or auto). Then the tube
-        moves to the next machine. Change order under Settings → Processing Machines.
+        <span className="text-foreground">Results entered</span> (manual or auto). Change order
+        under Settings → Processing Machines.
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
