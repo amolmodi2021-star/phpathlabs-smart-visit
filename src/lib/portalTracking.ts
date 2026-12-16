@@ -25,6 +25,22 @@ export function sumVisitDue(
   return list.reduce((sum, row) => sum + Math.max(0, Number(row?.due_amount) || 0), 0);
 }
 
+/**
+ * Tracking-page charts plot approved snapshots only.
+ * While this visit still has a due, its approved values stay off the graph.
+ */
+export function portalTrendApprovedRows<T extends { registration_id?: string | null }>(
+  rows: T[] | null | undefined,
+  hideCurrentVisit: boolean,
+  currentVisitIds: string[],
+): T[] {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!hideCurrentVisit) return list;
+  const hide = new Set(currentVisitIds.map((id) => String(id || "").trim()).filter(Boolean));
+  if (hide.size === 0) return list;
+  return list.filter((row) => !hide.has(String(row.registration_id || "")));
+}
+
 function tubesForTest(tubes: PortalTubeLike[], testId: string): PortalTubeLike[] {
   return tubes.filter((tb) => Array.isArray(tb.test_ids) && tb.test_ids.includes(testId));
 }

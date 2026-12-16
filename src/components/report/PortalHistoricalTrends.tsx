@@ -1,12 +1,23 @@
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import ReportTrendCharts from "@/components/report/ReportTrendCharts";
+import { portalTrendApprovedRows } from "@/lib/portalTracking";
 import { fetchPortalHistoricalTrends } from "@/lib/reportShareLinks";
 import { buildReportHistoricalTrends, type TrendSeries } from "@/lib/reportHistoricalTrends";
 
 /** Every trend chart this patient has up to this visit, not only tests booked today. Hidden when there is nothing to plot. */
-export default function PortalHistoricalTrends({ token }: { token: string }) {
+export default function PortalHistoricalTrends({
+  token,
+  hideCurrentVisit = false,
+  currentVisitIds = [],
+}: {
+  token: string;
+  /** Due on this visit: keep the approved current result off the chart. */
+  hideCurrentVisit?: boolean;
+  currentVisitIds?: string[];
+}) {
   const [trends, setTrends] = useState<TrendSeries[] | null>(null);
+  const visitKey = currentVisitIds.map((id) => String(id || "").trim()).filter(Boolean).join("\n");
 
   useEffect(() => {
     let cancelled = false;
@@ -19,18 +30,19 @@ export default function PortalHistoricalTrends({ token }: { token: string }) {
           setTrends([]);
           return;
         }
+        const visitIds = visitKey ? visitKey.split("\n") : [];
+        if (payload.registration_id) visitIds.push(String(payload.registration_id));
         const built = await buildReportHistoricalTrends({
           umrNumber: payload.umr_number,
           registrationId: payload.registration_id,
           reportParameterIds: parameterIds,
-          frozenTrends: payload.frozen_trends,
           asOfIso: payload.as_of,
           gender: payload.gender,
           dob: payload.dob,
           preloaded: {
             analyticsParams: payload.analytics_params || [],
             rangeRows: payload.range_rows || [],
-            approvedRows: payload.approved_rows || [],
+            approvedRows: portalTrendApprovedRows(payload.approved_rows || [], hideCurrentVisit, visitIds),
           },
         });
         if (!cancelled) setTrends(built.trends);
@@ -42,7 +54,7 @@ export default function PortalHistoricalTrends({ token }: { token: string }) {
     return () => {
       cancelled = true;
     };
-  }, [token]);
+  }, [token, hideCurrentVisit, visitKey]);
 
   if (!trends || trends.length === 0) return null;
 

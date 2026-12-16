@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { portalCollectionStepLabel, portalMobileMatches, portalTestStatusLabel, previousReportTestCount, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
+import { portalCollectionStepLabel, portalMobileMatches, portalTestStatusLabel, portalTrendApprovedRows, previousReportTestCount, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
+import { buildReportHistoricalTrends } from "@/lib/reportHistoricalTrends";
 import { bookRecommendedTestsMessage, earliestSampleGivenAt, existingSampleOfferOpen, parseRecommendedTests, recommendedAgoLabel, recommendedTestsWhatsAppMessage, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 
@@ -189,5 +190,64 @@ describe("recommended tests", () => {
   it("returns nothing for an empty payload so the section can stay hidden", () => {
     expect(visibleRecommendedTests(parseRecommendedTests(null), now)).toEqual([]);
     expect(visibleRecommendedTests(parseRecommendedTests([]), now)).toEqual([]);
+  });
+});
+
+describe("portal trend points", () => {
+  const param = {
+    id: "p1",
+    param_code: "HB",
+    parameter_name: "Haemoglobin",
+    unit: "g/dL",
+    normal_range_low: 12,
+    normal_range_high: 15,
+    normal_range_text: null,
+    trend_display_low: null,
+    trend_display_high: null,
+    trend_display_label: null,
+    store_for_analytics: true,
+  };
+
+  const history = [1, 2, 3, 4, 5, 6].map((value, index) => ({
+    registration_id: `old-${value}`,
+    sample_collection_date: `2024-0${index + 1}-01`,
+    test_results: [{ parameter_id: "p1", result_value: String(value) }],
+  }));
+
+  const current = {
+    registration_id: "current",
+    sample_collection_date: "2026-12-16",
+    approval_date: "2026-12-16T12:00:00.000Z",
+    test_results: [{ parameter_id: "p1", result_value: "14.2" }],
+  };
+
+  async function points(rows: typeof history) {
+    const built = await buildReportHistoricalTrends({
+      umrNumber: "UMR1",
+      registrationId: "current",
+      reportParameterIds: ["p1"],
+      asOfIso: "2026-12-16T12:00:00.000Z",
+      preloaded: {
+        analyticsParams: [param],
+        rangeRows: [],
+        approvedRows: rows,
+      },
+    });
+    return built.trends[0]?.data.map((point) => point.value) || [];
+  }
+
+  it("keeps the latest five points and uses the updated approved value when nothing is due", async () => {
+    expect(portalTrendApprovedRows([...history, current], false, ["current"])).toHaveLength(7);
+    await expect(points([...history, current])).resolves.toEqual([3, 4, 5, 6, 14.2]);
+  });
+
+  it("leaves the current approved value off the chart while payment is due", async () => {
+    const rows = portalTrendApprovedRows([...history, current], true, ["current", "same-day"]);
+    expect(rows.map((row) => row.registration_id)).toEqual(history.map((row) => row.registration_id));
+    await expect(points(rows)).resolves.toEqual([2, 3, 4, 5, 6]);
+  });
+
+  it("does not plot this visit before the report is approved", async () => {
+    await expect(points(history)).resolves.toEqual([2, 3, 4, 5, 6]);
   });
 });
