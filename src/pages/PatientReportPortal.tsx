@@ -35,6 +35,7 @@ import TestStatusTimeline from "@/components/report/TestStatusTimeline";
 import AbnormalHistorySection from "@/components/report/AbnormalHistorySection";
 import PreviousReportsSection from "@/components/report/PreviousReportsSection";
 import RecommendedTestsSection from "@/components/report/RecommendedTestsSection";
+import PortalHistoricalTrends from "@/components/report/PortalHistoricalTrends";
 import { expandRegistrationTests } from "@/lib/expandRegistrationTests";
 import { portalCollectionStepLabel, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
 import { parseRecommendedTests, visibleRecommendedTests } from "@/lib/recommendedTests";
@@ -505,7 +506,6 @@ const PatientReportPortal = () => {
       previous: true,
       registration_id: registrationId,
     });
-    navigate(`/lims/report/${registrationId}?public=${encodeURIComponent(token)}`);
   };
 
   // Share PDF on WhatsApp — navigates to the report viewer with share=1, which
@@ -791,6 +791,10 @@ const PatientReportPortal = () => {
           <AbnormalHistorySection grouped={data.abnormal} />
         )}
 
+        <RecommendedTestsSection tests={data?.recommended || []} />
+
+        {state.kind === "ready" && <PortalHistoricalTrends token={token} />}
+
         {/* Previous Reports */}
         {data?.previous && data.previous.length > 0 && (
           <PreviousReportsSection
@@ -800,8 +804,6 @@ const PatientReportPortal = () => {
             downloadLocked={dueAmount > 0}
           />
         )}
-
-        <RecommendedTestsSection tests={data?.recommended || []} />
 
         <p className="text-[10px] text-center text-muted-foreground pt-2">
           PH PathLabs · Secure Patient Portal · Result values are released only after doctor approval.

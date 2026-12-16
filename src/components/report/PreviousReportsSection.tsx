@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { FolderOpen, Download } from "lucide-react";
+import { FolderOpen, Download, Loader2 } from "lucide-react";
 import { format } from "date-fns";
 import { previousReportTestCount, sortPreviousReports } from "@/lib/portalTracking";
 
@@ -23,8 +23,104 @@ interface Props {
   downloadLocked?: boolean;
 }
 
+const DOWNLOAD_MSG = "lims-portal-pdf";
+
 const PreviousReportsSection = ({ reports, token, onDownload, downloadLocked = false }: Props) => {
   const [showAll, setShowAll] = useState(false);
+  const [job, setJob] = useState<{ id: string; percent: number; error: string | null } | null>(null);
+  const jobIdRef = useRef<string | null>(null);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  const clearFrame = () => {
+    frameRef.current?.remove();
+    frameRef.current = null;
+  };
+
+  const clearTimer = () => {
+    if (timerRef.current != null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data as {
+        type?: string;
+        registrationId?: string;
+        status?: string;
+        percent?: number;
+        message?: string;
+        filename?: string;
+        buffer?: ArrayBuffer;
+      } | null;
+      if (!data || data.type !== DOWNLOAD_MSG) return;
+      const activeId = jobIdRef.current;
+      if (!activeId || data.registrationId !== activeId) return;
+      if (data.status === "error") {
+        clearTimer();
+        jobIdRef.current = null;
+        clearFrame();
+        setJob({ id: activeId, percent: 0, error: data.message || "Download failed" });
+        window.setTimeout(() => setJob((current) => (current?.id === activeId ? null : current)), 4000);
+        return;
+      }
+      const percent = Math.max(0, Math.min(100, Number(data.percent) || 0));
+      setJob({ id: activeId, percent, error: null });
+      if (data.status === "done") {
+        if (data.buffer) {
+          const blob = new Blob([data.buffer], { type: "application/pdf" });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = data.filename || "Report.pdf";
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        }
+        clearTimer();
+        window.setTimeout(() => {
+          if (jobIdRef.current === activeId) {
+            jobIdRef.current = null;
+            clearFrame();
+            setJob(null);
+          }
+        }, 1200);
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      window.removeEventListener("message", onMessage);
+      clearTimer();
+      clearFrame();
+    };
+  }, []);
+
+  const startDownload = (registrationId: string) => {
+    if (downloadLocked || jobIdRef.current) return;
+    clearTimer();
+    clearFrame();
+    jobIdRef.current = registrationId;
+    setJob({ id: registrationId, percent: 5, error: null });
+    const frame = document.createElement("iframe");
+    frame.title = "Report download";
+    frame.setAttribute("aria-hidden", "true");
+    frame.style.cssText = "position:fixed;left:-12000px;top:0;width:900px;height:1400px;border:0;opacity:0;pointer-events:none;";
+    frame.src = `/lims/report/${encodeURIComponent(registrationId)}?public=${encodeURIComponent(token)}&dl=1`;
+    document.body.appendChild(frame);
+    frameRef.current = frame;
+    void onDownload(registrationId);
+    timerRef.current = window.setTimeout(() => {
+      if (jobIdRef.current !== registrationId) return;
+      jobIdRef.current = null;
+      clearFrame();
+      setJob({ id: registrationId, percent: 0, error: "Download timed out" });
+      window.setTimeout(() => setJob((current) => (current?.id === registrationId ? null : current)), 4000);
+    }, 6 * 60 * 1000);
+  };
   if (!reports || reports.length === 0) return null;
   const ordered = sortPreviousReports(reports);
   const visible = showAll ? ordered : ordered.slice(0, 5);
@@ -68,12 +164,24 @@ const PreviousReportsSection = ({ reports, token, onDownload, downloadLocked = f
             </div>
             {downloadLocked ? (
               <span className="text-[11px] text-muted-foreground">Payment pending</span>
+            ) : job?.id === r.registration_id ? (
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                {job.error ? (
+                  <span className="text-destructive">{job.error}</span>
+                ) : (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Downloading {job.percent}%
+                  </>
+                )}
+              </span>
             ) : (
               <Button
                 size="sm"
                 variant="outline"
                 className="gap-1"
-                onClick={() => onDownload(r.registration_id)}
+                disabled={!!job && !job.error}
+                onClick={() => startDownload(r.registration_id)}
               >
                 <Download className="h-3.5 w-3.5" /> Download
               </Button>
