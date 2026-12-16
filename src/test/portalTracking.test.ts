@@ -134,7 +134,8 @@ describe("recommended tests", () => {
   it("drafts a booking message once a fresh sample is required", () => {
     expect(bookRecommendedTestsMessage(["CBC", "TSH"])).toBe(
       [
-        "Hi, I would like to book the following tests: Tests details:",
+        "Hi, I would like to book the following tests:",
+        "Tests details:",
         "- CBC",
         "- TSH",
       ].join("\n"),

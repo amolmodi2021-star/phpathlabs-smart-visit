@@ -92,7 +92,8 @@ export function recommendedTestsWhatsAppMessage(invoiceNumber: string, testNames
 /** Draft used once the existing sample can no longer be used. */
 export function bookRecommendedTestsMessage(testNames: string[]): string {
   return [
-    "Hi, I would like to book the following tests: Tests details:",
+    "Hi, I would like to book the following tests:",
+    "Tests details:",
     ...bulletLines(testNames),
   ].join("\n");
 }
