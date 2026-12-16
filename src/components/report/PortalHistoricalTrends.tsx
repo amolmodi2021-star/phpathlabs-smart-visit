@@ -4,7 +4,7 @@ import ReportTrendCharts from "@/components/report/ReportTrendCharts";
 import { fetchPortalHistoricalTrends } from "@/lib/reportShareLinks";
 import { buildReportHistoricalTrends, type TrendSeries } from "@/lib/reportHistoricalTrends";
 
-/** Same historical charts as the report PDF, for this tracking link. Hidden when there is nothing to plot. */
+/** Every trend chart this patient has up to this visit, not only tests booked today. Hidden when there is nothing to plot. */
 export default function PortalHistoricalTrends({ token }: { token: string }) {
   const [trends, setTrends] = useState<TrendSeries[] | null>(null);
 
