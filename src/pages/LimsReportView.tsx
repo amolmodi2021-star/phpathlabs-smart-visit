@@ -20,7 +20,8 @@ import AutoScaleContent from "@/components/report/AutoScaleContent";
 import type { TestResult, ProfileMeta } from "@/components/report/ReportResultsSection";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { logEvent, createShareLink } from "@/lib/reportShareLinks";
+import { logEvent, fetchPortalBundle } from "@/lib/reportShareLinks";
+import { sumVisitDue } from "@/lib/portalTracking";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { enqueueReportForWhatsAppConsole } from "@/lib/whatsappConsoleBridge";
 import { reportPdfCacheKey, setCachedReportPdf, getCachedReportPdf } from "@/lib/reportPdfSessionCache";
@@ -620,6 +621,8 @@ const LimsReportView = () => {
   const cachedPdfRef = useRef<{ blob: Blob; filename: string } | null>(null);
   const pdfBuildInFlightRef = useRef<Promise<{ blob: Blob; filename: string } | null> | null>(null);
   const [loading, setLoading] = useState(true);
+  const [publicDueBlocked, setPublicDueBlocked] = useState(false);
+  const [publicDueAmount, setPublicDueAmount] = useState(0);
   const [downloading, setDownloading] = useState(false);
   const [hasDownloadedOnce, setHasDownloadedOnce] = useState(false);
   const [sharingWa, setSharingWa] = useState(false);
@@ -724,6 +727,8 @@ const LimsReportView = () => {
 
   const loadAllData = async () => {
     setLoading(true);
+    setPublicDueBlocked(false);
+    setPublicDueAmount(0);
     setHistoricalTrends([]);
     cachedPdfRef.current = null;
     eagerPdfStartedRef.current = false;
@@ -753,6 +758,28 @@ const LimsReportView = () => {
         ? Promise.resolve({ data: [] as any[] })
         : supabase.from("pathologist_signatures").select("*"),
     ]);
+
+    if (isPublic && publicToken) {
+      let due = Math.max(0, Number(regData?.due_amount || 0));
+      try {
+        const bundle = await fetchPortalBundle(publicToken);
+        const agg = Array.isArray(bundle?.aggregated) ? bundle.aggregated : [];
+        due = Math.max(due, sumVisitDue(agg, 0));
+      } catch (e) {
+        console.warn("public due check failed", e);
+      }
+      if (due > 0) {
+        setPublicDueAmount(due);
+        setPublicDueBlocked(true);
+        setRegistration(regData);
+        setApprovedReports([]);
+        setLoading(false);
+        void logEvent(publicToken, "blocked_due_pending", undefined, { due });
+        return;
+      }
+    }
+    setPublicDueBlocked(false);
+    setPublicDueAmount(0);
 
     let histRows: any[] = [];
     {
@@ -1909,6 +1936,11 @@ const LimsReportView = () => {
   };
 
   const handleDownloadPdf = async () => {
+    if (isPublic && publicDueBlocked) {
+      if (publicToken) void logEvent(publicToken, "blocked_due_pending", undefined, { due: publicDueAmount });
+      toast.error("Report is unavailable until the pending balance is cleared");
+      return;
+    }
     if (!printRef.current && !cachedPdfRef.current) return;
     setDownloading(true);
     try {
@@ -1955,6 +1987,7 @@ const LimsReportView = () => {
   // ── Auto-download once in public mode ──
   useEffect(() => {
     if (!isPublic) return;
+    if (publicDueBlocked) return;
     if (loading) return;
     if (pages.length === 0) return;
     if (!invoiceBarcodeReady) return;
@@ -1964,7 +1997,7 @@ const LimsReportView = () => {
     const t = setTimeout(() => { handleDownloadPdf(); }, 300);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPublic, loading, pages.length, invoiceBarcodeReady, invoiceBarcodePng]);
+  }, [isPublic, publicDueBlocked, loading, pages.length, invoiceBarcodeReady, invoiceBarcodePng]);
 
   // ── Auto-share once PDF is ready (when share=1 in URL) ──
   useEffect(() => {
@@ -2056,32 +2089,18 @@ const LimsReportView = () => {
           ? `Pending Reports : ${pendingRaw}`
           : "No Reports Pending";
 
-        // Share link + PDF in parallel (link is independent of rasterization).
-        const sharePromise = (async () => {
-          if (!registrationId) return "";
-          try {
-            const created = await createShareLink(registrationId, invoiceNum, "dispatch");
-            return `\nView online: ${created.url}`;
-          } catch (e) {
-            console.warn("share link for report caption failed", e);
-            return "";
-          }
-        })();
-
         const built = cachedPdfRef.current || await withTimeout(
           buildPdfBlob({ queueMode: true }),
           buildTimeoutMs,
           "report PDF build",
         );
         if (!built) throw new Error("No pages to export");
-        const portalLine = await sharePromise;
         const caption =
           `*PH PathLabs — Lab Report*\n` +
           `Invoice No: ${invoiceNum}\n` +
           `Patient: ${patientName}\n` +
           `Your lab reports are ready.\n` +
           `${pendingLine}` +
-          portalLine +
           `\n\nThank you for choosing PH PathLabs.\nLabLine: 6356 55 66 99`;
         const res = await enqueueReportForWhatsAppConsole({
           phone,
@@ -2191,6 +2210,11 @@ const LimsReportView = () => {
 
   // ── Share on WhatsApp ──
   const handleShareWhatsApp = async () => {
+    if (isPublic && publicDueBlocked) {
+      if (publicToken) void logEvent(publicToken, "blocked_due_pending", undefined, { due: publicDueAmount });
+      toast.error("Report is unavailable until the pending balance is cleared");
+      return;
+    }
     setSharingWa(true);
     try {
       const cached = cachedPdfRef.current;
@@ -2296,6 +2320,21 @@ const LimsReportView = () => {
       <div className="flex items-center justify-center min-h-screen">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
         <span className="ml-2 text-lg">Loading report...</span>
+      </div>
+    );
+  }
+
+  if (isPublic && publicDueBlocked) {
+    return (
+      <div className="min-h-screen flex items-center justify-center p-6 bg-background">
+        <div className="max-w-md text-center space-y-2">
+          <p className="text-lg font-semibold">
+            Payment pending{publicDueAmount > 0 ? `: ₹${publicDueAmount}` : ""}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Reports will be available once the balance is cleared. Please contact PH PathLabs to settle the dues.
+          </p>
+        </div>
       </div>
     );
   }

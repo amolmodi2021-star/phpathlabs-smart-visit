@@ -10,6 +10,7 @@ import { enqueueInvoiceForWhatsAppConsole } from "@/lib/whatsappConsoleBridge";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { getCurrentUserName } from "@/lib/auth";
+import { createShareLink, reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { formatPatientAge } from "@/lib/patientAge";
 import {
@@ -646,11 +647,21 @@ const InvoicePreviewLegacy = ({
       }
 
       const lab = brand.invoice_lab_name || "PH PathLabs";
+      let trackLine = "";
+      if (!isPickupInvoice(data) && data?.id) {
+        try {
+          const created = await createShareLink(data.id, invoiceNo, getCurrentUserName() || "invoice");
+          trackLine = reportTrackingCaptionLine(created.url);
+        } catch (e) {
+          console.warn("invoice tracking link failed", e);
+        }
+      }
       const caption =
         `📋 *${lab} — Invoice*\n` +
         `Invoice No: ${invoiceNo}\n` +
         `Patient: ${patientLabel}\n` +
-        `Amount: ₹${data.final_amount}`;
+        `Amount: ₹${data.final_amount}` +
+        trackLine;
       const res = await enqueueInvoiceForWhatsAppConsole({
         phone: sentPhone,
         patient_name: data.patient_name,

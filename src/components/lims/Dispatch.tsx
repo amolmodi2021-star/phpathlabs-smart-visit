@@ -1566,18 +1566,20 @@ const Dispatch = () => {
                           >
                             {actionKey === `${selectedEntry.registration.id}||dispatch` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />} Dispatch All
                           </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="gap-1"
-                            onClick={() => {
-                              setSendBillPhone(String(selectedEntry.registration.mobile_number || "").replace(/\D/g, ""));
-                              setSendBillReg(selectedEntry.registration);
-                            }}
-                          >
-                            <Send className="h-4 w-4" /> Send Bill
-                          </Button>
                         </>
+                      )}
+                      {selectedEntry.completionStatus !== "cancelled" && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="gap-1"
+                          onClick={() => {
+                            setSendBillPhone(String(selectedEntry.registration.mobile_number || "").replace(/\D/g, ""));
+                            setSendBillReg(selectedEntry.registration);
+                          }}
+                        >
+                          <Send className="h-4 w-4" /> Send Bill
+                        </Button>
                       )}
                         </>
                       )}

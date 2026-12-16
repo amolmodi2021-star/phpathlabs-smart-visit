@@ -34,6 +34,7 @@ import TestStatusTimeline from "@/components/report/TestStatusTimeline";
 import AbnormalHistorySection from "@/components/report/AbnormalHistorySection";
 import PreviousReportsSection from "@/components/report/PreviousReportsSection";
 import { expandRegistrationTests } from "@/lib/expandRegistrationTests";
+import { portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { cn } from "@/lib/utils";
 
@@ -359,20 +360,22 @@ const PatientReportPortal = () => {
           if (hasApproved && !approvedAt) approvedAt = stime;
         }
 
+        const tracked = portalTestStatusLabel({
+          tubes: regTubes,
+          testId: t.test_id,
+          hasApproved,
+          hasVerified,
+          hasEntered,
+        });
+        const tubeForSteps = tracked.tube || tube;
         const steps = [
-          { label: "Collected", shortLabel: "Coll", timestamp: tube?.collected_at || null },
-          { label: "Accepted", shortLabel: "Acpt", timestamp: tube?.accepted_at || null },
+          { label: "Collected", shortLabel: "Coll", timestamp: tubeForSteps?.collected_at || null },
+          { label: "Accepted", shortLabel: "Acpt", timestamp: tubeForSteps?.accepted_at || null },
           { label: "Entered", shortLabel: "Entr", timestamp: hasEntered ? enteredAt : null },
           { label: "Verified", shortLabel: "Verf", timestamp: hasVerified ? verifiedAt : null },
           { label: "Approved", shortLabel: "Aprv", timestamp: hasApproved ? approvedAt : null },
         ];
-
-        let statusLabel = "Awaiting sample collection";
-        if (hasApproved) statusLabel = "Report ready";
-        else if (hasVerified) statusLabel = "Awaiting doctor approval";
-        else if (hasEntered) statusLabel = "Awaiting verification";
-        else if (tube?.accepted_at) statusLabel = "Sample being processed";
-        else if (tube?.collected_at) statusLabel = "Sample collected";
+        const statusLabel = tracked.statusLabel;
 
         const dept = data.deptMap?.testDept?.[t.test_id] || "Other";
 
@@ -422,7 +425,7 @@ const PatientReportPortal = () => {
   const dueAmount = useMemo(() => {
     if (state.kind !== "ready" || !data) return Number(state.kind === "ready" ? state.registration.due_amount || 0 : 0);
     const agg = (data.aggregated || []) as any[];
-    return agg.reduce((s, r) => s + Number(r.due_amount || 0), 0);
+    return sumVisitDue(agg, Number(state.registration.due_amount || 0));
   }, [state, data]);
 
   const downloadAllowed = approvedCount > 0 && dueAmount <= 0;
@@ -471,6 +474,10 @@ const PatientReportPortal = () => {
   // Download a previous report by registration id
   const goDownloadPrevious = async (registrationId: string) => {
     if (state.kind !== "ready") return;
+    if (dueAmount > 0) {
+      await logEvent(token, "blocked_due_pending", sessionIdRef.current || undefined);
+      return;
+    }
     await logEvent(token, "download_attempted", sessionIdRef.current || undefined, {
       previous: true,
       registration_id: registrationId,
@@ -771,6 +778,7 @@ const PatientReportPortal = () => {
             reports={data.previous}
             token={token}
             onDownload={goDownloadPrevious}
+            downloadLocked={dueAmount > 0}
           />
         )}
 

@@ -18,7 +18,7 @@ import {
   formatPackageIncludedTests,
 } from "@/lib/invoicePackageTests";
 import { computeHvcRefundAmount } from "@/lib/invoiceRefundDisplay";
-import { createShareLink } from "@/lib/reportShareLinks";
+import { createShareLink, reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 import { renderInvoiceQrPng } from "@/lib/invoiceQrPng";
 import {
   shouldFireBoundInvoiceQueue,
@@ -279,6 +279,7 @@ const InvoicePreviewV2 = ({
   const autoQueuedRef = useRef<string | null>(null);
   const lastQueueNonce = useRef(0);
   const enqueueLockRef = useRef<string | null>(null);
+  const trackingUrlPromiseRef = useRef<Promise<string>>(Promise.resolve(""));
   const [brand, setBrand] = useState<Record<string, string>>(INVOICE_BRAND_DEFAULTS);
   const [logoSrc, setLogoSrc] = useState("");
   const [consoleQueued, setConsoleQueued] = useState(false);
@@ -295,6 +296,7 @@ const InvoicePreviewV2 = ({
 
   useEffect(() => {
     if (!open) {
+      trackingUrlPromiseRef.current = Promise.resolve("");
       setConsoleQueued(false);
       setWaSending(false);
       setPackageNamesReady(false);
@@ -306,6 +308,17 @@ const InvoicePreviewV2 = ({
       return;
     }
     const invoiceNo = String(data?.invoice_number || "").trim();
+    const pickupInvoice = data?.visit_type === "pickup_point" || !!data?.pickup_point_id;
+    if (!pickupInvoice && data?.id && invoiceNo) {
+      trackingUrlPromiseRef.current = createShareLink(data.id, invoiceNo, getCurrentUserName() || "invoice")
+        .then((created) => created.url)
+        .catch((e) => {
+          console.warn("invoice tracking link failed", e);
+          return "";
+        });
+    } else {
+      trackingUrlPromiseRef.current = Promise.resolve("");
+    }
     setConsoleQueued(queuedInvoiceRef.current === invoiceNo);
     setPackageNamesReady(false);
     setFontsReady(false);
@@ -348,9 +361,12 @@ const InvoicePreviewV2 = ({
       })();
       const qrPromise = (async () => {
         try {
-          if (!data?.id || !invoiceNo) return;
-          const created = await createShareLink(data.id, invoiceNo, getCurrentUserName() || "invoice");
-          const png = await renderInvoiceQrPng(created.url, 140);
+          const url = await trackingUrlPromiseRef.current;
+          if (!url) {
+            if (!cancelled) setQrPng("");
+            return;
+          }
+          const png = await renderInvoiceQrPng(url, 140);
           if (!cancelled) setQrPng(png);
         } catch (e) {
           console.warn("invoice report QR failed", e);
@@ -371,7 +387,7 @@ const InvoicePreviewV2 = ({
     return () => {
       cancelled = true;
     };
-  }, [open, data?.invoice_number, data?.id]);
+  }, [open, data?.invoice_number, data?.id, data?.visit_type, data?.pickup_point_id]);
 
   const renderBarcode = useCallback(() => {
     if (!barcodeRef.current || !data?.umr_number) return false;
@@ -565,11 +581,15 @@ const InvoicePreviewV2 = ({
       }
 
       const lab = brand.invoice_lab_name || "PH PathLabs";
+      const trackLine = isPickupInvoice(data)
+        ? ""
+        : reportTrackingCaptionLine(await trackingUrlPromiseRef.current);
       const caption =
         `📋 *${lab} — Invoice*\n` +
         `Invoice No: ${invoiceNo}\n` +
         `Patient: ${patientLabel}\n` +
-        `Amount: ₹${data.final_amount ?? activeFinalSafe(data)}`;
+        `Amount: ₹${data.final_amount ?? activeFinalSafe(data)}` +
+        trackLine;
       const res = await enqueueInvoiceForWhatsAppConsole({
         phone: sentPhone,
         patient_name: patientLabel,
