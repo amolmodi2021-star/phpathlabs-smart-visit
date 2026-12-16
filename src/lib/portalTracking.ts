@@ -40,6 +40,25 @@ function isCollectedTube(tb: PortalTubeLike): boolean {
   return String(tb.status || "") === "collected" || !!tb.collected_at;
 }
 
+export type PreviousReportDate = {
+  registration_date?: string | null;
+  approval_date?: string | null;
+};
+
+function previousReportTime(report: PreviousReportDate): number {
+  const at = Date.parse(String(report.registration_date || report.approval_date || ""));
+  return Number.isFinite(at) ? at : 0;
+}
+
+/** Latest report date first. The date shown is the registration date, then the approval date. */
+export function sortPreviousReports<T extends PreviousReportDate>(reports: T[]): T[] {
+  return [...reports].sort((a, b) => {
+    const byDate = previousReportTime(b) - previousReportTime(a);
+    if (byDate !== 0) return byDate;
+    return String(b.approval_date || "").localeCompare(String(a.approval_date || ""));
+  });
+}
+
 /** Collection step on the tracking timeline: Pending, Collect later, or Collected. */
 export function portalCollectionStepLabel(statusLabel: string): string {
   if (statusLabel === "Pending" || statusLabel === "Collect later") return statusLabel;
