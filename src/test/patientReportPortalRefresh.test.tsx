@@ -13,6 +13,7 @@ const portalMock = vi.hoisted(() => ({
   lookupShareLink: vi.fn(),
   fetchPortalBundle: vi.fn(),
   fetchPortalRecommendedTests: vi.fn().mockResolvedValue([]),
+  fetchPortalHistoricalTrends: vi.fn().mockResolvedValue(null),
   logEvent: vi.fn().mockResolvedValue(undefined),
   startSession: vi.fn().mockResolvedValue(undefined),
   heartbeatSession: vi.fn().mockResolvedValue(undefined),
@@ -121,6 +122,7 @@ beforeEach(() => {
   }));
   portalMock.fetchPortalBundle.mockResolvedValue(bundle);
   portalMock.fetchPortalRecommendedTests.mockResolvedValue([]);
+  portalMock.fetchPortalHistoricalTrends.mockResolvedValue(null);
 });
 
 afterEach(() => {

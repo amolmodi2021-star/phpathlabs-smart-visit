@@ -75,6 +75,13 @@ export async function fetchPortalRecommendedTests(token: string) {
   return data;
 }
 
+/** Approved history and chart settings for the tracking-page trend graphs. */
+export async function fetchPortalHistoricalTrends(token: string) {
+  const { data, error } = await (supabase as any).rpc("portal_historical_trends", { p_token: token });
+  if (error) throw error;
+  return data;
+}
+
 async function sha256Hex(input: string): Promise<string> {
   if (typeof crypto !== "undefined" && crypto.subtle) {
     const buf = new TextEncoder().encode(input);

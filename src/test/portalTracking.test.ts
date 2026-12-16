@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { portalCollectionStepLabel, portalTestStatusLabel, previousReportTestCount, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
-import { parseRecommendedTests, visibleRecommendedTests } from "@/lib/recommendedTests";
+import { parseRecommendedTests, recommendedAgoLabel, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -96,6 +96,15 @@ describe("portal tracking labels", () => {
 });
 
 describe("recommended tests", () => {
+  it("spells out how long ago", () => {
+    const now = new Date("2026-12-16T00:00:00.000Z");
+    expect(recommendedAgoLabel("2026-10-16T00:00:00.000Z", now)).toBe("2 months ago");
+    expect(recommendedAgoLabel("2025-09-16T00:00:00.000Z", now)).toBe("1 year 3 months ago");
+    expect(recommendedAgoLabel("2025-12-16T00:00:00.000Z", now)).toBe("1 year ago");
+    expect(recommendedAgoLabel("2026-11-16T00:00:00.000Z", now)).toBe("1 month ago");
+    expect(recommendedAgoLabel("2026-12-01T00:00:00.000Z", now)).toBe("less than a month ago");
+  });
+
   const now = Date.parse("2026-12-16T04:00:00.000Z");
   const daysAgo = (days: number) => new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
 

@@ -39,6 +39,7 @@ type TrendParamMeta = {
   trend_display_low: number | null;
   trend_display_high: number | null;
   trend_display_label: string | null;
+  store_for_analytics?: boolean | null;
 };
 
 type SnapshotResultRow = {
@@ -215,34 +216,77 @@ export async function buildReportHistoricalTrends(opts: {
   /** Patient gender for age/gender normal-range fallback */
   gender?: string | null;
   dob?: string | null;
+  /** Token-scoped portal payload. When set, approved history is not read from the client. */
+  preloaded?: {
+    analyticsParams: TrendParamMeta[];
+    rangeRows: NormalRangeRow[];
+    approvedRows: Array<{
+      registration_id?: string | null;
+      approval_date?: string | null;
+      sample_collection_date?: string | null;
+      registration_date?: string | null;
+      created_at?: string | null;
+      test_results?: unknown;
+    }>;
+  };
 }): Promise<{ trends: TrendSeries[]; fromFrozen: boolean }> {
   const umr = String(opts.umrNumber || "").trim();
   const reportParamIds = Array.from(new Set(opts.reportParameterIds.filter(Boolean)));
   if (!umr || reportParamIds.length === 0) return { trends: [], fromFrozen: false };
 
-  const { data: analyticsParams, error: pErr } = await (supabase as any)
-    .from("report_test_parameters")
-    .select(
-      "id, param_code, parameter_name, unit, normal_range_low, normal_range_high, normal_range_text, trend_display_low, trend_display_high, trend_display_label, store_for_analytics",
-    )
-    // Only currently enabled analytics params — turning the flag off hides the chart
-    // even if an older freeze still contains that series.
-    .eq("store_for_analytics", true)
-    .in("id", reportParamIds);
-  if (pErr) throw new Error(pErr.message);
-  const metaList = (analyticsParams || []) as TrendParamMeta[];
+  let metaList: TrendParamMeta[];
+  let rangeRows: NormalRangeRow[] | null | undefined;
+  let approvedRows: Array<{
+    registration_id?: string | null;
+    approval_date?: string | null;
+    sample_collection_date?: string | null;
+    registration_date?: string | null;
+    created_at?: string | null;
+    test_results?: unknown;
+  }> | null | undefined;
+
+  if (opts.preloaded) {
+    metaList = (opts.preloaded.analyticsParams || []).filter(
+      (row) => row && row.store_for_analytics !== false && reportParamIds.includes(row.id),
+    );
+    rangeRows = opts.preloaded.rangeRows || [];
+    approvedRows = opts.preloaded.approvedRows || [];
+  } else {
+    const { data: analyticsParams, error: pErr } = await (supabase as any)
+      .from("report_test_parameters")
+      .select(
+        "id, param_code, parameter_name, unit, normal_range_low, normal_range_high, normal_range_text, trend_display_low, trend_display_high, trend_display_label, store_for_analytics",
+      )
+      // Only currently enabled analytics params — turning the flag off hides the chart
+      // even if an older freeze still contains that series.
+      .eq("store_for_analytics", true)
+      .in("id", reportParamIds);
+    if (pErr) throw new Error(pErr.message);
+    metaList = (analyticsParams || []) as TrendParamMeta[];
+
+    if (metaList.length > 0) {
+      const { data: rangeData } = await (supabase as any)
+        .from("parameter_normal_ranges")
+        .select(
+          "parameter_id, gender, age_min, age_max, range_type, normal_range_text, normal_range_low, normal_range_high",
+        )
+        .in("parameter_id", metaList.map((p) => p.id));
+      rangeRows = (rangeData || []) as NormalRangeRow[];
+
+      const { data: approvedData, error: aErr } = await (supabase as any)
+        .from("approved_reports")
+        .select(
+          "id, registration_id, approval_date, sample_collection_date, registration_date, created_at, test_results",
+        )
+        .eq("umr_number", umr);
+      if (aErr) throw new Error(aErr.message);
+      approvedRows = approvedData || [];
+    }
+  }
   if (metaList.length === 0) return { trends: [], fromFrozen: false };
 
   const analyticsIds = new Set(metaList.map((p) => p.id));
   const metaById = new Map(metaList.map((p) => [p.id, p]));
-
-  // Age/gender clinical ranges (most params store ranges here, not on the param row)
-  const { data: rangeRows } = await (supabase as any)
-    .from("parameter_normal_ranges")
-    .select(
-      "parameter_id, gender, age_min, age_max, range_type, normal_range_text, normal_range_low, normal_range_high",
-    )
-    .in("parameter_id", metaList.map((p) => p.id));
 
   const rangesByParam = new Map<string, NormalRangeRow[]>();
   for (const row of rangeRows || []) {
@@ -322,14 +366,6 @@ export async function buildReportHistoricalTrends(opts: {
 
   // Always build live series from approved snapshots so newly flagged analytics
   // params (or params missing from an older freeze) still appear.
-  const { data: approvedRows, error: aErr } = await (supabase as any)
-    .from("approved_reports")
-    .select(
-      "id, registration_id, approval_date, sample_collection_date, registration_date, created_at, test_results",
-    )
-    .eq("umr_number", umr);
-  if (aErr) throw new Error(aErr.message);
-
   const asOfMs = opts.asOfIso ? (Date.parse(String(opts.asOfIso)) || Number.POSITIVE_INFINITY) : Number.POSITIVE_INFINITY;
 
   type RawPoint = TrendPoint & { sortKey: number; registrationId: string };

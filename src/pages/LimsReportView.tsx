@@ -607,6 +607,7 @@ const LimsReportView = () => {
   const selectedTestIds = selectedTestIdsParam ? new Set(selectedTestIdsParam.split(",")) : null;
   const publicToken = searchParams.get("public");
   const isPublic = !!publicToken;
+  const embedDownload = searchParams.get("dl") === "1";
   const isProvisional = searchParams.get("provisional") === "1";
   const autoShareRequested = searchParams.get("share") === "1";
   const queueWaRequested = searchParams.get("queueWa") === "1";
@@ -1777,6 +1778,24 @@ const LimsReportView = () => {
       setTimeout(() => resolve(), 0);
     });
 
+  const postPortalPdf = (status: "progress" | "done" | "error", percent: number, message?: string) => {
+    if (!embedDownload) return;
+    const payload = {
+      type: "lims-portal-pdf",
+      registrationId: registrationId || "",
+      status,
+      percent,
+      message: message || null,
+    };
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage(payload, window.location.origin);
+      }
+    } catch {
+      // The tracking page listens; ignore if this view is not embedded.
+    }
+  };
+
   const buildPdfBlob = async (_opts?: {
     /** Kept for callers; quality stays full; pages are captured sequentially for low-RAM PCs. */
     queueMode?: boolean;
@@ -1860,6 +1879,10 @@ const LimsReportView = () => {
           );
           jpegPages.push(jpegUrl);
           jpegUrl = "";
+          postPortalPdf(
+            "progress",
+            Math.min(94, Math.round(18 + (76 * (i + 1)) / pageElements.length)),
+          );
           if (
             queueWaRequested &&
             (i === 0 || i === pageElements.length - 1 || (i + 1) % 4 === 0)
@@ -1937,38 +1960,57 @@ const LimsReportView = () => {
 
   const handleDownloadPdf = async () => {
     if (isPublic && publicDueBlocked) {
+      postPortalPdf("error", 0, "Payment pending");
       if (publicToken) void logEvent(publicToken, "blocked_due_pending", undefined, { due: publicDueAmount });
       toast.error("Report is unavailable until the pending balance is cleared");
       return;
     }
     if (!printRef.current && !cachedPdfRef.current) return;
     setDownloading(true);
+    postPortalPdf("progress", 18);
     try {
       // Always use full-quality capture; reuse session/eager cache when present.
       const built = cachedPdfRef.current || await buildPdfBlob({ queueMode: true });
-      if (!built) { toast.error("No pages to export"); setDownloading(false); return; }
+      if (!built) {
+        postPortalPdf("error", 0, "No pages to export");
+        toast.error("No pages to export");
+        setDownloading(false);
+        return;
+      }
 
       const { blob, filename } = built;
       const invoiceNum = approvedReports[0]?.invoice_number || "";
-      // Trigger browser download
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = filename;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-
-      if (isPublic) {
-        try {
-          const blobUrl = URL.createObjectURL(blob);
-          window.open(blobUrl, "_blank");
-          setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
-        } catch (e) {
-          console.warn("Could not open PDF in new tab:", e);
+      const handToPortal = embedDownload && window.parent && window.parent !== window;
+      if (handToPortal) {
+        const buffer = await blob.arrayBuffer();
+        window.parent.postMessage({
+          type: "lims-portal-pdf",
+          registrationId: registrationId || "",
+          status: "done",
+          percent: 100,
+          filename,
+          buffer,
+        }, window.location.origin, [buffer]);
+      } else {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+        if (isPublic && !embedDownload) {
+          try {
+            const blobUrl = URL.createObjectURL(blob);
+            window.open(blobUrl, "_blank");
+            setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+          } catch (e) {
+            console.warn("Could not open PDF in new tab:", e);
+          }
         }
-        if (publicToken) {
-          logEvent(publicToken, "downloaded", undefined, { mode: "public", invoice: invoiceNum });
-        }
+        postPortalPdf("done", 100);
+      }
+      if (isPublic && publicToken) {
+        logEvent(publicToken, "downloaded", undefined, { mode: embedDownload ? "portal" : "public", invoice: invoiceNum });
       }
 
       // Update print_date (skip for provisional preview — no approved_reports row)
@@ -1979,6 +2021,7 @@ const LimsReportView = () => {
       setHasDownloadedOnce(true);
       toast.success("PDF downloaded successfully");
     } catch (err: any) {
+      postPortalPdf("error", 0, err?.message || "PDF export failed");
       toast.error("PDF export failed: " + (err.message || "Unknown error"));
     }
     setDownloading(false);
@@ -1993,6 +2036,7 @@ const LimsReportView = () => {
     if (!invoiceBarcodeReady) return;
     if (autoDownloadStartedRef.current) return;
     autoDownloadStartedRef.current = true;
+    postPortalPdf("progress", 12);
     // Small delay to let layout settle (images, fonts)
     const t = setTimeout(() => { handleDownloadPdf(); }, 300);
     return () => clearTimeout(t);
@@ -2013,6 +2057,7 @@ const LimsReportView = () => {
 
   // ── Warm PDF cache once the report layout is ready (makes Download near-instant). ──
   useEffect(() => {
+    if (embedDownload) return;
     if (loading) return;
     if (!paginationReady) return;
     if (!invoiceBarcodeReady) return;
@@ -2305,6 +2350,33 @@ const LimsReportView = () => {
   };
 
   const report = approvedReports[0];
+
+  useEffect(() => {
+    if (!embedDownload || loading) return;
+    const tell = (status: "error", message: string) => {
+      try {
+        if (window.parent && window.parent !== window) {
+          window.parent.postMessage({
+            type: "lims-portal-pdf",
+            registrationId: registrationId || "",
+            status,
+            percent: 0,
+            message,
+          }, window.location.origin);
+        }
+      } catch {
+        // ignore
+      }
+    };
+    if (publicDueBlocked) {
+      tell("error", "Payment pending");
+      return;
+    }
+    if (!report) {
+      tell("error", "No approved report");
+    }
+  }, [embedDownload, loading, publicDueBlocked, report, registrationId]);
+
   const topMm = (layoutSettings.top_margin_cm || 2.5) * 10;
   const bottomMm = (layoutSettings.bottom_margin_cm || 1.5) * 10;
   const footerNoteMm = pickupFooterNote
