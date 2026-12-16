@@ -38,7 +38,7 @@ import RecommendedTestsSection from "@/components/report/RecommendedTestsSection
 import PortalHistoricalTrends from "@/components/report/PortalHistoricalTrends";
 import { expandRegistrationTests } from "@/lib/expandRegistrationTests";
 import { portalCollectionStepLabel, portalMobileMatches, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
-import { parseRecommendedTests, visibleRecommendedTests } from "@/lib/recommendedTests";
+import { earliestSampleGivenAt, parseRecommendedTests, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { cn } from "@/lib/utils";
 
@@ -771,7 +771,11 @@ const PatientReportPortal = () => {
           <AbnormalHistorySection grouped={data.abnormal} />
         )}
 
-        <RecommendedTestsSection tests={data?.recommended || []} invoiceNumber={reg.invoice_number} />
+        <RecommendedTestsSection
+          tests={data?.recommended || []}
+          invoiceNumber={reg.invoice_number}
+          sampleGivenAt={earliestSampleGivenAt(data?.tubes, reg.created_at)}
+        />
 
         {state.kind === "ready" && <PortalHistoricalTrends token={token} />}
 

@@ -2,7 +2,13 @@ import { useState } from "react";
 import { format } from "date-fns";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { recommendedAgoLabel, recommendedTestsWhatsAppMessage, type RecommendedTest } from "@/lib/recommendedTests";
+import {
+  bookRecommendedTestsMessage,
+  existingSampleOfferOpen,
+  recommendedAgoLabel,
+  recommendedTestsWhatsAppMessage,
+  type RecommendedTest,
+} from "@/lib/recommendedTests";
 import { shareOnWhatsApp } from "@/lib/whatsapp";
 
 const LAB_WHATSAPP = "6356556699";
@@ -51,12 +57,17 @@ function TestLine({
   );
 }
 
+const EXISTING_SAMPLE_NOTE = "Select the tests which you would like to add and send us on whatsapp, we will quickly check and let you know if the tests can be processed from existing sample";
+const FRESH_SAMPLE_NOTE = "You need to give fresh samples.";
+
 export default function RecommendedTestsSection({
   tests,
   invoiceNumber,
+  sampleGivenAt,
 }: {
   tests: RecommendedTest[];
   invoiceNumber?: string | null;
+  sampleGivenAt?: string | null;
 }) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   if (tests.length === 0) return null;
@@ -78,6 +89,8 @@ export default function RecommendedTestsSection({
     }
   }
   const whatsAppReady = chosen.length > 0;
+  const fromExistingSample = existingSampleOfferOpen(sampleGivenAt);
+  const names = chosen.map((test) => test.name);
 
   return (
     <Card className="p-4">
@@ -114,16 +127,21 @@ export default function RecommendedTestsSection({
           </div>
         ))}
       </div>
+      <p className="mt-3 text-xs leading-snug text-muted-foreground">
+        {fromExistingSample ? EXISTING_SAMPLE_NOTE : FRESH_SAMPLE_NOTE}
+      </p>
       <Button
         type="button"
         disabled={!whatsAppReady}
         className="mt-3 w-full gap-2"
         onClick={() => shareOnWhatsApp(
           LAB_WHATSAPP,
-          recommendedTestsWhatsAppMessage(invoiceNumber || "", chosen.map((test) => test.name)),
+          fromExistingSample
+            ? recommendedTestsWhatsAppMessage(invoiceNumber || "", names)
+            : bookRecommendedTestsMessage(names),
         )}
       >
-        WhatsApp
+        {fromExistingSample ? "WhatsApp" : "Book My Tests"}
       </Button>
     </Card>
   );
