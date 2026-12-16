@@ -777,7 +777,16 @@ const PatientReportPortal = () => {
           sampleGivenAt={earliestSampleGivenAt(data?.tubes, reg.created_at)}
         />
 
-        {state.kind === "ready" && <PortalHistoricalTrends token={token} />}
+        {state.kind === "ready" && (
+          <PortalHistoricalTrends
+            token={token}
+            hideCurrentVisit={dueAmount > 0}
+            currentVisitIds={[
+              String(reg.id || ""),
+              ...((data?.aggregated || []) as Array<{ id?: string }>).map((row) => String(row.id || "")),
+            ]}
+          />
+        )}
 
         {/* Previous Reports */}
         {data?.previous && data.previous.length > 0 && (
