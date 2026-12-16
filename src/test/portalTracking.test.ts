@@ -1,5 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { portalCollectionStepLabel, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
+import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
+
+vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
+
+describe("invoice tracking caption", () => {
+  it("puts a blank line after the amount, then the label, then the link", () => {
+    expect(reportTrackingCaptionLine("https://lims.phpathlabs.com/r/ABC")).toBe(
+      "\n\nTrack your report:\nhttps://lims.phpathlabs.com/r/ABC",
+    );
+    expect(reportTrackingCaptionLine("  ")).toBe("");
+  });
+});
 
 describe("portal tracking labels", () => {
   it("shows Pending for pending collection and repeat collection", () => {

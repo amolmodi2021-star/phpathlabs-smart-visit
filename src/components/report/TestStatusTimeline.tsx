@@ -1,4 +1,5 @@
-import { CheckCircle2, Circle } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, ChevronRight, Circle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { format } from "date-fns";
 
@@ -14,8 +15,38 @@ interface Props {
 }
 
 const TestStatusTimeline = ({ steps, compact = false }: Props) => {
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [moreOnRight, setMoreOnRight] = useState(false);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const update = () => {
+      setMoreOnRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 12);
+    };
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(update) : null;
+    observer?.observe(el);
+    if (el.firstElementChild) observer?.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener("scroll", update);
+      observer?.disconnect();
+    };
+  }, [steps.length, compact]);
+
+  const revealMore = () => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    el.scrollBy({ left: Math.max(96, Math.round(el.clientWidth * 0.7)), behavior: "smooth" });
+  };
+
   return (
-    <div className="w-full min-w-0 overflow-x-auto overscroll-x-contain touch-pan-x pb-1">
+    <div className="relative w-full min-w-0">
+    <div
+      ref={scrollerRef}
+      className="w-full min-w-0 overflow-x-auto overscroll-x-contain touch-pan-x pb-1"
+    >
       <div className="flex w-max min-w-full items-center sm:w-full">
         {steps.map((step, idx) => {
           const isDone = !!step.timestamp;
@@ -65,6 +96,20 @@ const TestStatusTimeline = ({ steps, compact = false }: Props) => {
           );
         })}
       </div>
+    </div>
+    {moreOnRight && (
+      <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center bg-gradient-to-l from-card from-45% to-transparent pl-8">
+        <button
+          type="button"
+          onClick={revealMore}
+          className="pointer-events-auto mr-0.5 inline-flex h-8 items-center gap-0.5 rounded-full bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground shadow-sm"
+          aria-label="More statuses to the right"
+        >
+          More
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+    )}
     </div>
   );
 };
