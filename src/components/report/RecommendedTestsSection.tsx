@@ -127,9 +127,11 @@ export default function RecommendedTestsSection({
           </div>
         ))}
       </div>
-      <p className="mt-3 text-xs leading-snug text-muted-foreground">
-        {fromExistingSample ? EXISTING_SAMPLE_NOTE : FRESH_SAMPLE_NOTE}
-      </p>
+      {fromExistingSample ? (
+        <p className="mt-3 text-xs leading-snug text-muted-foreground">{EXISTING_SAMPLE_NOTE}</p>
+      ) : whatsAppReady ? (
+        <p className="mt-3 text-xs leading-snug text-muted-foreground">{FRESH_SAMPLE_NOTE}</p>
+      ) : null}
       <Button
         type="button"
         disabled={!whatsAppReady}
