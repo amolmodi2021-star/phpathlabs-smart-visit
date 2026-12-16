@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
+import { portalCollectionStepLabel, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
 
 describe("portal tracking labels", () => {
   it("shows Pending for pending collection and repeat collection", () => {
@@ -21,6 +21,13 @@ describe("portal tracking labels", () => {
       hasVerified: false,
       hasEntered: false,
     }).statusLabel).toBe("Pending");
+  });
+
+  it("names the collection step Pending, Collect later, or Collected", () => {
+    expect(portalCollectionStepLabel("Pending")).toBe("Pending");
+    expect(portalCollectionStepLabel("Collect later")).toBe("Collect later");
+    expect(portalCollectionStepLabel("Sample collected")).toBe("Collected");
+    expect(portalCollectionStepLabel("Report ready")).toBe("Collected");
   });
 
   it("shows Collect later for a deferred tube", () => {

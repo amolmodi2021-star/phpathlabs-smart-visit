@@ -40,6 +40,12 @@ function isCollectedTube(tb: PortalTubeLike): boolean {
   return String(tb.status || "") === "collected" || !!tb.collected_at;
 }
 
+/** Collection step on the tracking timeline: Pending, Collect later, or Collected. */
+export function portalCollectionStepLabel(statusLabel: string): string {
+  if (statusLabel === "Pending" || statusLabel === "Collect later") return statusLabel;
+  return "Collected";
+}
+
 /**
  * Pending collection and repeat collection (a new pending tube) both read "Pending".
  * Collect later (deferred tube) reads "Collect later".
