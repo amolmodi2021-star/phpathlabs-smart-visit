@@ -1,4 +1,3 @@
-import { createShareLink } from "@/lib/reportShareLinks";
 import { enqueueReportForWhatsAppConsole } from "@/lib/whatsappConsoleBridge";
 import { getCachedReportPdf, reportPdfCacheKey } from "@/lib/reportPdfSessionCache";
 
@@ -26,30 +25,21 @@ export function openReportForManualWhatsApp(opts: {
   return { ok: true };
 }
 
-async function buildReportCaption(opts: {
-  registrationId: string;
+function buildReportCaption(opts: {
   invoiceNumber: string;
   patientName: string;
   pendingReportNames?: string[];
-}): Promise<string> {
+}): string {
   const pending = (opts.pendingReportNames || []).map((n) => String(n || "").trim()).filter(Boolean);
   const pendingLine = pending.length
     ? `Pending Reports : ${pending.join(", ")}`
     : "No Reports Pending";
-  let portalLine = "";
-  try {
-    const created = await createShareLink(opts.registrationId, opts.invoiceNumber, "dispatch");
-    portalLine = `\nView online: ${created.url}`;
-  } catch (e) {
-    console.warn("share link for report caption failed", e);
-  }
   return (
     `*PH PathLabs — Lab Report*\n` +
     `Invoice No: ${opts.invoiceNumber}\n` +
     `Patient: ${opts.patientName}\n` +
     `Your lab reports are ready.\n` +
     `${pendingLine}` +
-    portalLine +
     `\n\nThank you for choosing PH PathLabs.\nLabLine: 6356 55 66 99`
   );
 }
@@ -71,8 +61,7 @@ export async function tryQueueCachedReportWhatsApp(opts: {
   if (!cached) return null;
 
   const invoice = String(opts.invoiceNumber || "report");
-  const caption = await buildReportCaption({
-    registrationId: opts.registrationId,
+  const caption = buildReportCaption({
     invoiceNumber: invoice,
     patientName: opts.patientName || "Patient",
     pendingReportNames: opts.pendingReportNames,

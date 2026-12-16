@@ -266,4 +266,53 @@ describe("PatientReportPortal manual status refresh", () => {
     expect(source).toContain("heartbeatSession(sid, 60)");
     expect(source).toContain("}, 60_000);");
   });
+
+  it("labels pending and repeat collection as Pending, and collect later as Collect later", async () => {
+    portalMock.lookupShareLink.mockImplementation(async (token: string) => ({
+      expired: false,
+      link: { token, expires_at: "2026-08-20T00:00:00.000Z" },
+      registration: {
+        ...registration,
+        due_amount: 0,
+        status: "repeat_collection",
+        tests: [
+          { test_id: "test-pending", test_name: "CBC" },
+          { test_id: "test-repeat", test_name: "ESR" },
+          { test_id: "test-later", test_name: "TSH" },
+        ],
+      },
+    }));
+    portalMock.fetchPortalBundle.mockResolvedValue({
+      ...bundle,
+      results: [],
+      previous: [],
+      tubes: [
+        { registration_id: "registration-1", test_ids: ["test-pending"], status: "pending" },
+        { registration_id: "registration-1", test_ids: ["test-repeat"], status: "pending" },
+        { registration_id: "registration-1", test_ids: ["test-later"], status: "deferred" },
+      ],
+      tests: [
+        { id: "test-pending", test_name: "CBC", department_id: "department-1" },
+        { id: "test-repeat", test_name: "ESR", department_id: "department-1" },
+        { id: "test-later", test_name: "TSH", department_id: "department-1" },
+      ],
+    });
+
+    render(<PatientReportPortal />);
+    await flushEffects();
+
+    expect(screen.getAllByText("Pending").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("Collect later")).toBeInTheDocument();
+    expect(screen.queryByText("Awaiting sample collection")).not.toBeInTheDocument();
+  });
+
+  it("does not offer report download while a due remains", async () => {
+    render(<PatientReportPortal />);
+    await flushEffects();
+
+    expect(screen.getByText("Payment pending: ₹100")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Download/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Payment pending")).toBeInTheDocument();
+    expect(routerMock.navigate).not.toHaveBeenCalled();
+  });
 });

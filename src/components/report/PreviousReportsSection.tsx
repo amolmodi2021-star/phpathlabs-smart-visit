@@ -18,9 +18,11 @@ interface Props {
   reports: Row[];
   token: string;
   onDownload: (registrationId: string) => void;
+  /** When a balance remains, older reports stay listed but cannot be opened. */
+  downloadLocked?: boolean;
 }
 
-const PreviousReportsSection = ({ reports, token, onDownload }: Props) => {
+const PreviousReportsSection = ({ reports, token, onDownload, downloadLocked = false }: Props) => {
   const [showAll, setShowAll] = useState(false);
   if (!reports || reports.length === 0) return null;
   const visible = showAll ? reports : reports.slice(0, 5);
@@ -50,7 +52,9 @@ const PreviousReportsSection = ({ reports, token, onDownload }: Props) => {
         </Badge>
       </div>
       <p className="text-[11px] text-muted-foreground mb-3">
-        Download previously approved reports for this patient.
+        {downloadLocked
+          ? "Previous reports open after the pending balance is cleared."
+          : "Download previously approved reports for this patient."}
       </p>
       <div className="divide-y">
         {visible.map((r) => (
@@ -64,14 +68,18 @@ const PreviousReportsSection = ({ reports, token, onDownload }: Props) => {
                 {testCount(r.test_results) === 1 ? "" : "s"}
               </p>
             </div>
-            <Button
-              size="sm"
-              variant="outline"
-              className="gap-1"
-              onClick={() => onDownload(r.registration_id)}
-            >
-              <Download className="h-3.5 w-3.5" /> Download
-            </Button>
+            {downloadLocked ? (
+              <span className="text-[11px] text-muted-foreground">Payment pending</span>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                className="gap-1"
+                onClick={() => onDownload(r.registration_id)}
+              >
+                <Download className="h-3.5 w-3.5" /> Download
+              </Button>
+            )}
           </div>
         ))}
       </div>

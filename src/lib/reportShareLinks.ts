@@ -19,6 +19,12 @@ export function buildToken(invoiceNumber: string): string {
   return `${invoiceNumber}${generateSuffix(4)}`;
 }
 
+/** Caption line for the invoice WhatsApp. Empty when there is no URL. */
+export function reportTrackingCaptionLine(url: string | null | undefined): string {
+  const clean = String(url || "").trim();
+  return clean ? `\nTrack your report: ${clean}` : "";
+}
+
 export async function createShareLink(
   registrationId: string,
   invoiceNumber: string,
