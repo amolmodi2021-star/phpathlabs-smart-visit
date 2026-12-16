@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { portalCollectionStepLabel, portalTestStatusLabel, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
+import { portalCollectionStepLabel, portalTestStatusLabel, previousReportTestCount, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
 import { parseRecommendedTests, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 
@@ -73,6 +73,19 @@ describe("portal tracking labels", () => {
       { id: "mid", registration_date: null, approval_date: "2026-06-15T00:00:00.000Z" },
     ]);
     expect(ordered.map((row) => row.id)).toEqual(["new", "mid", "old"]);
+  });
+
+  it("counts a multi-parameter test once", () => {
+    const cbc = Array.from({ length: 28 }, (_, index) => ({
+      test_id: "cbc",
+      test_name: "CBC",
+      parameter_name: `Parameter ${index + 1}`,
+    }));
+    expect(previousReportTestCount([
+      ...cbc,
+      { test_id: "sgpt", test_name: "SGPT", parameter_name: "SGPT" },
+    ])).toBe(2);
+    expect(previousReportTestCount(null)).toBe(0);
   });
 
   it("sums visit dues and ignores an empty list only via the fallback", () => {

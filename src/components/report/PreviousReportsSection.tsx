@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FolderOpen, Download } from "lucide-react";
 import { format } from "date-fns";
-import { sortPreviousReports } from "@/lib/portalTracking";
+import { previousReportTestCount, sortPreviousReports } from "@/lib/portalTracking";
 
 interface Row {
   id: string;
@@ -38,12 +38,6 @@ const PreviousReportsSection = ({ reports, token, onDownload, downloadLocked = f
     }
   };
 
-  const testCount = (tr: any) => {
-    if (!tr) return 0;
-    if (Array.isArray(tr)) return tr.length;
-    return 0;
-  };
-
   return (
     <Card className="p-4">
       <div className="flex items-center gap-2 mb-3">
@@ -59,15 +53,17 @@ const PreviousReportsSection = ({ reports, token, onDownload, downloadLocked = f
           : "Download previously approved reports for this patient."}
       </p>
       <div className="divide-y">
-        {visible.map((r) => (
+        {visible.map((r) => {
+          const tests = previousReportTestCount(r.test_results);
+          return (
           <div key={r.id} className="py-2 flex items-center justify-between gap-3 flex-wrap">
             <div className="min-w-0">
               <p className="text-sm font-medium">
                 {fmt(r.registration_date || r.approval_date)}
               </p>
               <p className="text-[11px] text-muted-foreground">
-                Invoice {r.invoice_number || "—"} · {testCount(r.test_results)} test
-                {testCount(r.test_results) === 1 ? "" : "s"}
+                Invoice {r.invoice_number || "—"} · {tests} test
+                {tests === 1 ? "" : "s"}
               </p>
             </div>
             {downloadLocked ? (
@@ -83,7 +79,8 @@ const PreviousReportsSection = ({ reports, token, onDownload, downloadLocked = f
               </Button>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
       {ordered.length > 5 && (
         <div className="mt-2 text-center">
