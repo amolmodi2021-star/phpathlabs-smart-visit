@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FolderOpen, Download } from "lucide-react";
 import { format } from "date-fns";
+import { sortPreviousReports } from "@/lib/portalTracking";
 
 interface Row {
   id: string;
@@ -25,7 +26,8 @@ interface Props {
 const PreviousReportsSection = ({ reports, token, onDownload, downloadLocked = false }: Props) => {
   const [showAll, setShowAll] = useState(false);
   if (!reports || reports.length === 0) return null;
-  const visible = showAll ? reports : reports.slice(0, 5);
+  const ordered = sortPreviousReports(reports);
+  const visible = showAll ? ordered : ordered.slice(0, 5);
 
   const fmt = (iso: string | null) => {
     if (!iso) return "—";
@@ -48,7 +50,7 @@ const PreviousReportsSection = ({ reports, token, onDownload, downloadLocked = f
         <FolderOpen className="h-4 w-4 text-primary" />
         <h3 className="font-semibold text-sm">Previous Reports</h3>
         <Badge variant="secondary" className="text-[10px]">
-          {reports.length}
+          {ordered.length}
         </Badge>
       </div>
       <p className="text-[11px] text-muted-foreground mb-3">
@@ -83,10 +85,10 @@ const PreviousReportsSection = ({ reports, token, onDownload, downloadLocked = f
           </div>
         ))}
       </div>
-      {reports.length > 5 && (
+      {ordered.length > 5 && (
         <div className="mt-2 text-center">
           <Button variant="ghost" size="sm" onClick={() => setShowAll((s) => !s)}>
-            {showAll ? "Show less" : `Show ${reports.length - 5} more`}
+            {showAll ? "Show less" : `Show ${ordered.length - 5} more`}
           </Button>
         </div>
       )}

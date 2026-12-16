@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { portalCollectionStepLabel, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
+import { portalCollectionStepLabel, portalTestStatusLabel, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
 import { parseRecommendedTests, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 
@@ -64,6 +64,15 @@ describe("portal tracking labels", () => {
       hasVerified: false,
       hasEntered: false,
     }).statusLabel).toBe("Pending");
+  });
+
+  it("lists previous reports with the latest date first", () => {
+    const ordered = sortPreviousReports([
+      { id: "old", registration_date: "2026-01-02T00:00:00.000Z", approval_date: "2026-01-03T00:00:00.000Z" },
+      { id: "new", registration_date: "2026-12-01T00:00:00.000Z", approval_date: "2026-12-02T00:00:00.000Z" },
+      { id: "mid", registration_date: null, approval_date: "2026-06-15T00:00:00.000Z" },
+    ]);
+    expect(ordered.map((row) => row.id)).toEqual(["new", "mid", "old"]);
   });
 
   it("sums visit dues and ignores an empty list only via the fallback", () => {
