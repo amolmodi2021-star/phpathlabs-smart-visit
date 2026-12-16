@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { portalCollectionStepLabel, portalTestStatusLabel, previousReportTestCount, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
-import { parseRecommendedTests, recommendedAgoLabel, visibleRecommendedTests } from "@/lib/recommendedTests";
+import { parseRecommendedTests, recommendedAgoLabel, recommendedTestsWhatsAppMessage, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -103,6 +103,16 @@ describe("recommended tests", () => {
     expect(recommendedAgoLabel("2025-12-16T00:00:00.000Z", now)).toBe("1 year ago");
     expect(recommendedAgoLabel("2026-11-16T00:00:00.000Z", now)).toBe("1 month ago");
     expect(recommendedAgoLabel("2026-12-01T00:00:00.000Z", now)).toBe("less than a month ago");
+  });
+
+  it("drafts one WhatsApp line per selected test", () => {
+    expect(recommendedTestsWhatsAppMessage("2609100001", ["CBC", "TSH"])).toBe(
+      [
+        "Hello, I would like to add the following tests, Let me know whether the tests can be processed from the samples that i have given for invoice number: 2609100001. Test details:",
+        "- CBC",
+        "- TSH",
+      ].join("\n"),
+    );
   });
 
   const now = Date.parse("2026-12-16T04:00:00.000Z");
