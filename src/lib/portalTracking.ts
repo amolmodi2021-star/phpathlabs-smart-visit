@@ -50,6 +50,21 @@ function previousReportTime(report: PreviousReportDate): number {
   return Number.isFinite(at) ? at : 0;
 }
 
+/** One approved test, even when the snapshot stores every parameter as its own row. */
+export function previousReportTestCount(testResults: unknown): number {
+  if (!Array.isArray(testResults)) return 0;
+  const tests = new Set<string>();
+  for (const raw of testResults) {
+    if (!raw || typeof raw !== "object") continue;
+    const row = raw as { test_id?: string; testId?: string; test_name?: string; testName?: string };
+    const testId = String(row.test_id || row.testId || "").trim();
+    const testName = String(row.test_name || row.testName || "").trim().toLowerCase();
+    const key = testId || testName;
+    if (key) tests.add(key);
+  }
+  return tests.size;
+}
+
 /** Latest report date first. The date shown is the registration date, then the approval date. */
 export function sortPreviousReports<T extends PreviousReportDate>(reports: T[]): T[] {
   return [...reports].sort((a, b) => {
