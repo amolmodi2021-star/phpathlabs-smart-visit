@@ -37,7 +37,7 @@ import PreviousReportsSection from "@/components/report/PreviousReportsSection";
 import RecommendedTestsSection from "@/components/report/RecommendedTestsSection";
 import PortalHistoricalTrends from "@/components/report/PortalHistoricalTrends";
 import { expandRegistrationTests } from "@/lib/expandRegistrationTests";
-import { portalCollectionStepLabel, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
+import { portalCollectionStepLabel, portalMobileMatches, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
 import { parseRecommendedTests, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { cn } from "@/lib/utils";
@@ -265,30 +265,7 @@ const PatientReportPortal = () => {
     setVerifyError(null);
     try {
       const reg = state.registration;
-      const input = verifyInput.trim();
-      let ok = false;
-
-      // DOB match (formats: dd-MM-yyyy or yyyy-MM-dd or dd/MM/yyyy)
-      if (reg.dob) {
-        const dobIso = String(reg.dob);
-        const d = new Date(dobIso);
-        if (!isNaN(d.getTime())) {
-          const variants = new Set([
-            format(d, "dd-MM-yyyy"),
-            format(d, "ddMMyyyy"),
-            format(d, "yyyy-MM-dd"),
-            format(d, "dd/MM/yyyy"),
-          ]);
-          const cleanedInput = input.replace(/\s+/g, "");
-          if (variants.has(cleanedInput) || variants.has(input)) ok = true;
-        }
-      }
-
-      // Last 4 of mobile
-      if (!ok && reg.mobile_number) {
-        const last4 = String(reg.mobile_number).replace(/\D/g, "").slice(-4);
-        if (last4 && input.replace(/\D/g, "") === last4) ok = true;
-      }
+      const ok = portalMobileMatches(reg.mobile_number, verifyInput);
 
       if (ok) {
         localStorage.setItem(VERIFY_KEY_PREFIX + token, String(Date.now()));
@@ -597,17 +574,20 @@ const PatientReportPortal = () => {
             <Lock className="h-10 w-10 mx-auto text-primary mb-2" />
             <h2 className="text-lg font-semibold">Verify your identity</h2>
             <p className="text-sm text-muted-foreground mt-1">
-              Please confirm your <strong>date of birth</strong> or <strong>last 4 digits of mobile</strong> to view your report status.
+              Please enter the <strong>registered 10-digit mobile number</strong> to view your report status.
             </p>
           </div>
           <div className="space-y-3">
             <div>
-              <Label htmlFor="verify">DOB (DD-MM-YYYY) or last 4 of mobile</Label>
+              <Label htmlFor="verify">Registered mobile number</Label>
               <Input
                 id="verify"
+                inputMode="numeric"
+                autoComplete="tel"
+                maxLength={10}
                 value={verifyInput}
-                onChange={(e) => setVerifyInput(e.target.value)}
-                placeholder="e.g. 15-08-1985 or 4567"
+                onChange={(e) => setVerifyInput(e.target.value.replace(/\D/g, "").slice(0, 10))}
+                placeholder="10-digit mobile number"
                 onKeyDown={(e) => {
                   if (e.key === "Enter") handleVerify();
                 }}
@@ -615,7 +595,7 @@ const PatientReportPortal = () => {
               />
             </div>
             {verifyError && <p className="text-xs text-destructive">{verifyError}</p>}
-            <Button onClick={handleVerify} disabled={verifying || !verifyInput.trim()} className="w-full">
+            <Button onClick={handleVerify} disabled={verifying || verifyInput.length !== 10} className="w-full">
               {verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : "Continue"}
             </Button>
           </div>

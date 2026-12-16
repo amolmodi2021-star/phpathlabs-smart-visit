@@ -7,6 +7,15 @@ export type PortalTubeLike = {
   accepted_at?: string | null;
 };
 
+/** True only when the patient enters the registered 10-digit mobile number. */
+export function portalMobileMatches(registered: string | null | undefined, input: string): boolean {
+  const entered = String(input || "").replace(/\D/g, "");
+  if (entered.length !== 10) return false;
+  const stored = String(registered || "").replace(/\D/g, "");
+  if (stored.length < 10) return false;
+  return stored.slice(-10) === entered;
+}
+
 export function sumVisitDue(
   rows: Array<{ due_amount?: number | null }> | null | undefined,
   fallback = 0,
