@@ -48,7 +48,7 @@ export default function PortalHistoricalTrends({ token }: { token: string }) {
 
   return (
     <Card className="p-4 overflow-x-auto">
-      <ReportTrendCharts trends={trends} forPdf={false} />
+      <ReportTrendCharts trends={trends} forPdf={false} stackOnMobile />
     </Card>
   );
 }

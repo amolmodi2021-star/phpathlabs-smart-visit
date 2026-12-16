@@ -117,7 +117,7 @@ export default function RecommendedTestsSection({
       <Button
         type="button"
         disabled={!whatsAppReady}
-        className="mt-3 w-full gap-2 bg-[#25D366] text-white hover:bg-[#1ebe5d] disabled:opacity-40"
+        className="mt-3 w-full gap-2"
         onClick={() => shareOnWhatsApp(
           LAB_WHATSAPP,
           recommendedTestsWhatsAppMessage(invoiceNumber || "", chosen.map((test) => test.name)),
