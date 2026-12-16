@@ -6,9 +6,9 @@ import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
 
 describe("invoice tracking caption", () => {
-  it("puts a blank line after the amount, then the label, then the link", () => {
+  it("puts a blank line after the amount, then the bold label, the link, and the italic note", () => {
     expect(reportTrackingCaptionLine("https://lims.phpathlabs.com/r/ABC")).toBe(
-      "\n\nTrack your report:\nhttps://lims.phpathlabs.com/r/ABC",
+      "\n\n*Track your reports :*\nhttps://lims.phpathlabs.com/r/ABC\n\n_If the link is not opening, then please save this number on your device and try opening the link again._",
     );
     expect(reportTrackingCaptionLine("  ")).toBe("");
   });

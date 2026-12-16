@@ -23,7 +23,7 @@ export function buildToken(invoiceNumber: string): string {
 export function reportTrackingCaptionLine(url: string | null | undefined): string {
   const clean = String(url || "").trim();
   if (!clean) return "";
-  return `\n\nTrack your report:\n${clean}`;
+  return `\n\n*Track your reports :*\n${clean}\n\n_If the link is not opening, then please save this number on your device and try opening the link again._`;
 }
 
 export async function createShareLink(
