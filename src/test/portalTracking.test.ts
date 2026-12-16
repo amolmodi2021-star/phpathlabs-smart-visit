@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { portalCollectionStepLabel, portalTestStatusLabel, previousReportTestCount, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
+import { portalCollectionStepLabel, portalMobileMatches, portalTestStatusLabel, previousReportTestCount, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
 import { parseRecommendedTests, recommendedAgoLabel, recommendedTestsWhatsAppMessage, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 
@@ -15,6 +15,14 @@ describe("invoice tracking caption", () => {
 });
 
 describe("portal tracking labels", () => {
+  it("accepts only the registered 10-digit mobile number", () => {
+    expect(portalMobileMatches("9876543210", "9876543210")).toBe(true);
+    expect(portalMobileMatches("+91 98765 43210", "9876543210")).toBe(true);
+    expect(portalMobileMatches("9876543210", "3210")).toBe(false);
+    expect(portalMobileMatches("9876543210", "1990")).toBe(false);
+    expect(portalMobileMatches("9876543210", "987654321")).toBe(false);
+  });
+
   it("shows Pending for pending collection and repeat collection", () => {
     const tubes = [
       { status: "pending", test_ids: ["cbc"], collected_at: null, accepted_at: null },
