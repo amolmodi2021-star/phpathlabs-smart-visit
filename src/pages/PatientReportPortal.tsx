@@ -34,7 +34,7 @@ import TestStatusTimeline from "@/components/report/TestStatusTimeline";
 import AbnormalHistorySection from "@/components/report/AbnormalHistorySection";
 import PreviousReportsSection from "@/components/report/PreviousReportsSection";
 import { expandRegistrationTests } from "@/lib/expandRegistrationTests";
-import { portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
+import { portalCollectionStepLabel, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { cn } from "@/lib/utils";
 
@@ -368,8 +368,15 @@ const PatientReportPortal = () => {
           hasEntered,
         });
         const tubeForSteps = tracked.tube || tube;
+        const collectionLabel = portalCollectionStepLabel(tracked.statusLabel);
+        const waitingToCollect = collectionLabel !== "Collected";
         const steps = [
-          { label: "Collected", shortLabel: "Coll", timestamp: tubeForSteps?.collected_at || null },
+          { label: "Registered", shortLabel: "Reg", timestamp: reg.created_at || null },
+          {
+            label: collectionLabel,
+            shortLabel: collectionLabel === "Collect later" ? "Later" : collectionLabel === "Pending" ? "Pend" : "Coll",
+            timestamp: waitingToCollect ? null : (tubeForSteps?.collected_at || null),
+          },
           { label: "Accepted", shortLabel: "Acpt", timestamp: tubeForSteps?.accepted_at || null },
           { label: "Entered", shortLabel: "Entr", timestamp: hasEntered ? enteredAt : null },
           { label: "Verified", shortLabel: "Verf", timestamp: hasVerified ? verifiedAt : null },

@@ -301,8 +301,9 @@ describe("PatientReportPortal manual status refresh", () => {
     render(<PatientReportPortal />);
     await flushEffects();
 
+    expect(screen.getAllByText("Registered").length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText("Pending").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("Collect later")).toBeInTheDocument();
+    expect(screen.getAllByText("Collect later").length).toBeGreaterThanOrEqual(1);
     expect(screen.queryByText("Awaiting sample collection")).not.toBeInTheDocument();
   });
 

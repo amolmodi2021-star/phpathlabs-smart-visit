@@ -15,15 +15,15 @@ interface Props {
 
 const TestStatusTimeline = ({ steps, compact = false }: Props) => {
   return (
-    <div className="w-full">
-      <div className="flex items-center justify-between gap-1">
+    <div className="w-full min-w-0 overflow-x-auto overscroll-x-contain touch-pan-x pb-1">
+      <div className="flex w-max min-w-full items-center sm:w-full">
         {steps.map((step, idx) => {
           const isDone = !!step.timestamp;
           const isLast = idx === steps.length - 1;
           const nextDone = !isLast && !!steps[idx + 1].timestamp;
           return (
-            <div key={idx} className="flex items-center flex-1 min-w-0">
-              <div className="flex flex-col items-center min-w-0">
+            <div key={idx} className="flex shrink-0 items-center sm:min-w-0 sm:flex-1">
+              <div className="flex w-[4.75rem] shrink-0 flex-col items-center px-0.5 sm:w-auto sm:min-w-[4.75rem] sm:flex-1">
                 <div
                   className={cn(
                     "rounded-full flex items-center justify-center transition-colors shrink-0",
@@ -41,14 +41,14 @@ const TestStatusTimeline = ({ steps, compact = false }: Props) => {
                 </div>
                 <span
                   className={cn(
-                    "mt-1 text-[10px] font-medium text-center leading-tight",
+                    "mt-1 whitespace-nowrap text-[10px] font-medium text-center leading-tight",
                     isDone ? "text-foreground" : "text-muted-foreground"
                   )}
                 >
                   {compact ? step.shortLabel : step.label}
                 </span>
                 {step.timestamp && !compact && (
-                  <span className="text-[9px] text-muted-foreground mt-0.5">
+                  <span className="mt-0.5 whitespace-nowrap text-[9px] text-muted-foreground">
                     {format(new Date(step.timestamp), "dd MMM, hh:mm a")}
                   </span>
                 )}
@@ -56,7 +56,7 @@ const TestStatusTimeline = ({ steps, compact = false }: Props) => {
               {!isLast && (
                 <div
                   className={cn(
-                    "flex-1 h-0.5 mx-1 transition-colors",
+                    "h-0.5 w-3 shrink-0 transition-colors sm:w-auto sm:min-w-3 sm:flex-1",
                     nextDone ? "bg-emerald-500" : "bg-border"
                   )}
                 />
