@@ -7,6 +7,8 @@ interface ReportTrendChartsProps {
   forPdf?: boolean;
   /** Hide green normal-range band (print / PDF capture). */
   hideRefFill?: boolean;
+  /** Tracking page: one chart per row on a phone, two across on a wider screen. */
+  stackOnMobile?: boolean;
 }
 
 type AbnormalFlag = "H" | "L" | null;
@@ -464,6 +466,7 @@ const ReportTrendCharts = ({
   trends,
   forPdf = true,
   hideRefFill = false,
+  stackOnMobile = false,
 }: ReportTrendChartsProps) => {
   if (!trends.length) return null;
 
@@ -475,7 +478,7 @@ const ReportTrendCharts = ({
       >
         HISTORICAL TRENDS
       </h2>
-      <div className="grid grid-cols-2 gap-2">
+      <div className={stackOnMobile ? "grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-2" : "grid grid-cols-2 gap-2"}>
         {trends.map((trend) => (
           <ChartCard
             key={trend.parameter_id}
