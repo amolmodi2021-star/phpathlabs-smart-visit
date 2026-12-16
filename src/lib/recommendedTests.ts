@@ -29,16 +29,71 @@ export function recommendedAgoLabel(iso: string | null | undefined, now = new Da
   return `${[yearPart, monthPart].filter(Boolean).join(" ")} ago`;
 }
 
-/** Draft the patient sends from their own WhatsApp to the lab. */
-export function recommendedTestsWhatsAppMessage(invoiceNumber: string, testNames: string[]): string {
-  const invoice = String(invoiceNumber || "").trim() || "—";
-  const lines = testNames
+const KOLKATA = "Asia/Kolkata";
+
+function kolkataDayKey(when: string | number | Date): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: KOLKATA,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(when));
+}
+
+function shiftDayKey(dayKey: string, days: number): string {
+  const [year, month, day] = dayKey.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, month - 1, day + days));
+  const yyyy = shifted.getUTCFullYear();
+  const mm = String(shifted.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(shifted.getUTCDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Existing-sample add-on stays available on the sample day and the next day,
+ * through midnight at the end of that next day in India.
+ */
+export function existingSampleOfferOpen(sampleGivenAt: string | null | undefined, now = new Date()): boolean {
+  const at = Date.parse(String(sampleGivenAt || ""));
+  if (!Number.isFinite(at)) return false;
+  const today = kolkataDayKey(now);
+  const lastDay = shiftDayKey(kolkataDayKey(at), 1);
+  return today <= lastDay;
+}
+
+export function earliestSampleGivenAt(
+  tubes: Array<{ collected_at?: string | null }> | null | undefined,
+  registeredAt: string | null | undefined,
+): string | null {
+  const times = (tubes || [])
+    .map((tube) => Date.parse(String(tube?.collected_at || "")))
+    .filter((at) => Number.isFinite(at));
+  if (times.length > 0) return new Date(Math.min(...times)).toISOString();
+  const registered = Date.parse(String(registeredAt || ""));
+  return Number.isFinite(registered) ? new Date(registered).toISOString() : null;
+}
+
+function bulletLines(testNames: string[]): string[] {
+  return testNames
     .map((name) => String(name || "").trim())
     .filter(Boolean)
     .map((name) => `- ${name}`);
+}
+
+/** Draft the patient sends from their own WhatsApp to the lab. */
+export function recommendedTestsWhatsAppMessage(invoiceNumber: string, testNames: string[]): string {
+  const invoice = String(invoiceNumber || "").trim() || "—";
   return [
     `Hello, I would like to add the following tests, Let me know whether the tests can be processed from the samples that i have given for invoice number: ${invoice}. Test details:`,
-    ...lines,
+    ...bulletLines(testNames),
+  ].join("\n");
+}
+
+/** Draft used once the existing sample can no longer be used. */
+export function bookRecommendedTestsMessage(testNames: string[]): string {
+  return [
+    "Hi, I would like to book the following tests: Tests details:",
+    ...bulletLines(testNames),
   ].join("\n");
 }
 

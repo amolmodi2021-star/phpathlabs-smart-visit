@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { portalCollectionStepLabel, portalMobileMatches, portalTestStatusLabel, previousReportTestCount, sortPreviousReports, sumVisitDue } from "@/lib/portalTracking";
-import { parseRecommendedTests, recommendedAgoLabel, recommendedTestsWhatsAppMessage, visibleRecommendedTests } from "@/lib/recommendedTests";
+import { bookRecommendedTestsMessage, earliestSampleGivenAt, existingSampleOfferOpen, parseRecommendedTests, recommendedAgoLabel, recommendedTestsWhatsAppMessage, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -121,6 +121,27 @@ describe("recommended tests", () => {
         "- TSH",
       ].join("\n"),
     );
+  });
+
+  it("keeps the existing-sample offer through the next midnight in India", () => {
+    const given = "2026-12-16T04:30:00.000Z";
+    expect(existingSampleOfferOpen(given, new Date("2026-12-16T18:00:00.000Z"))).toBe(true);
+    expect(existingSampleOfferOpen(given, new Date("2026-12-17T18:29:00.000Z"))).toBe(true);
+    expect(existingSampleOfferOpen(given, new Date("2026-12-17T18:30:00.000Z"))).toBe(false);
+  });
+
+  it("drafts a booking message once a fresh sample is required", () => {
+    expect(bookRecommendedTestsMessage(["CBC", "TSH"])).toBe(
+      [
+        "Hi, I would like to book the following tests: Tests details:",
+        "- CBC",
+        "- TSH",
+      ].join("\n"),
+    );
+    expect(earliestSampleGivenAt(
+      [{ collected_at: "2026-12-16T08:00:00.000Z" }, { collected_at: null }],
+      "2026-12-15T04:00:00.000Z",
+    )).toBe("2026-12-16T08:00:00.000Z");
   });
 
   const now = Date.parse("2026-12-16T04:00:00.000Z");
