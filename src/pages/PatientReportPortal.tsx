@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import {
   lookupShareLink,
   fetchPortalBundle,
+  fetchPortalRecommendedTests,
   logEvent,
   newSessionId,
   startSession,
@@ -33,8 +34,10 @@ import { format } from "date-fns";
 import TestStatusTimeline from "@/components/report/TestStatusTimeline";
 import AbnormalHistorySection from "@/components/report/AbnormalHistorySection";
 import PreviousReportsSection from "@/components/report/PreviousReportsSection";
+import RecommendedTestsSection from "@/components/report/RecommendedTestsSection";
 import { expandRegistrationTests } from "@/lib/expandRegistrationTests";
 import { portalCollectionStepLabel, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
+import { parseRecommendedTests, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { cn } from "@/lib/utils";
 
@@ -180,7 +183,15 @@ const PatientReportPortal = () => {
       setLoadingData(true);
       try {
         const reg = state.registration;
-        const bundle = await fetchPortalBundle(token);
+        const [bundle, recommendedRaw] = await Promise.all([
+          fetchPortalBundle(token),
+          Promise.resolve()
+            .then(() => fetchPortalRecommendedTests(token))
+            .catch((error) => {
+              console.error("Failed to load recommended tests:", error);
+              return [];
+            }),
+        ]);
         if (activeTokenRef.current !== token) return;
         if (!bundle) {
           setData(null);
@@ -219,6 +230,7 @@ const PatientReportPortal = () => {
           deptMap: { testDept, deptOrder },
           abnormal: {},
           previous: bundle.previous || [],
+          recommended: visibleRecommendedTests(parseRecommendedTests(recommendedRaw)),
         });
         setLastUpdatedAt(new Date());
       } catch (error) {
@@ -788,6 +800,8 @@ const PatientReportPortal = () => {
             downloadLocked={dueAmount > 0}
           />
         )}
+
+        <RecommendedTestsSection tests={data?.recommended || []} />
 
         <p className="text-[10px] text-center text-muted-foreground pt-2">
           PH PathLabs · Secure Patient Portal · Result values are released only after doctor approval.

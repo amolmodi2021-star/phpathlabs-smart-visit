@@ -68,6 +68,13 @@ export async function fetchPortalBundle(token: string) {
   return data;
 }
 
+/** Lifetime abnormal tests for this tracking link, already excluding the last 20 days. */
+export async function fetchPortalRecommendedTests(token: string) {
+  const { data, error } = await (supabase as any).rpc("portal_recommended_tests", { p_token: token });
+  if (error) throw error;
+  return data;
+}
+
 async function sha256Hex(input: string): Promise<string> {
   if (typeof crypto !== "undefined" && crypto.subtle) {
     const buf = new TextEncoder().encode(input);
