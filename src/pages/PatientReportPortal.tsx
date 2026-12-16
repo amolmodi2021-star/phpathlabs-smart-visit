@@ -791,7 +791,7 @@ const PatientReportPortal = () => {
           <AbnormalHistorySection grouped={data.abnormal} />
         )}
 
-        <RecommendedTestsSection tests={data?.recommended || []} />
+        <RecommendedTestsSection tests={data?.recommended || []} invoiceNumber={reg.invoice_number} />
 
         {state.kind === "ready" && <PortalHistoricalTrends token={token} />}
 

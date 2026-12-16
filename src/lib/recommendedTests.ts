@@ -29,6 +29,19 @@ export function recommendedAgoLabel(iso: string | null | undefined, now = new Da
   return `${[yearPart, monthPart].filter(Boolean).join(" ")} ago`;
 }
 
+/** Draft the patient sends from their own WhatsApp to the lab. */
+export function recommendedTestsWhatsAppMessage(invoiceNumber: string, testNames: string[]): string {
+  const invoice = String(invoiceNumber || "").trim() || "—";
+  const lines = testNames
+    .map((name) => String(name || "").trim())
+    .filter(Boolean)
+    .map((name) => `- ${name}`);
+  return [
+    `Hello, I would like to add the following tests, Let me know whether the tests can be processed from the samples that i have given for invoice number: ${invoice}. Test details:`,
+    ...lines,
+  ].join("\n");
+}
+
 export function bookedWithinDays(
   iso: string | null | undefined,
   nowMs: number,
