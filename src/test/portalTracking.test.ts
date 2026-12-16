@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { portalCollectionStepLabel, portalTestStatusLabel, sumVisitDue } from "@/lib/portalTracking";
+import { parseRecommendedTests, visibleRecommendedTests } from "@/lib/recommendedTests";
 import { reportTrackingCaptionLine } from "@/lib/reportShareLinks";
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -69,5 +70,54 @@ describe("portal tracking labels", () => {
     expect(sumVisitDue([{ due_amount: 40 }, { due_amount: 10 }], 5)).toBe(50);
     expect(sumVisitDue([], 80)).toBe(80);
     expect(sumVisitDue([{ due_amount: 0 }], 25)).toBe(0);
+  });
+});
+
+describe("recommended tests", () => {
+  const now = Date.parse("2026-12-16T04:00:00.000Z");
+  const daysAgo = (days: number) => new Date(now - days * 24 * 60 * 60 * 1000).toISOString();
+
+  it("hides abnormal tests booked in the last 20 days and keeps older ones", () => {
+    const rows = parseRecommendedTests([
+      { test_id: "tsh", test_name: "TSH", last_booked_on: daysAgo(5), times_booked: 2, is_package: false },
+      { test_id: "cbc", test_name: "CBC", last_booked_on: daysAgo(21), times_booked: 3, is_package: false },
+      { test_id: "edge", test_name: "ESR", last_booked_on: daysAgo(20), times_booked: 1, is_package: false },
+    ]);
+    expect(visibleRecommendedTests(rows, now).map((test) => test.testName)).toEqual(["CBC"]);
+  });
+
+  it("hides a package once every abnormal member was done in the last 20 days", () => {
+    const rows = parseRecommendedTests([
+      {
+        test_id: "pkg",
+        test_name: "Health Check",
+        last_booked_on: daysAgo(40),
+        times_booked: 1,
+        is_package: true,
+        included: [
+          { test_id: "tsh", test_name: "TSH", last_booked_on: daysAgo(4), times_booked: 2 },
+          { test_id: "hb", test_name: "Haemoglobin", last_booked_on: daysAgo(40), times_booked: 1 },
+        ],
+      },
+      {
+        test_id: "pkg-recent",
+        test_name: "Recent Package",
+        last_booked_on: daysAgo(2),
+        times_booked: 1,
+        is_package: true,
+        included: [
+          { test_id: "vitd", test_name: "Vitamin D", last_booked_on: daysAgo(2), times_booked: 1 },
+        ],
+      },
+    ]);
+    const visible = visibleRecommendedTests(rows, now);
+    expect(visible).toHaveLength(1);
+    expect(visible[0].testName).toBe("Health Check");
+    expect(visible[0].included.map((test) => test.testName)).toEqual(["Haemoglobin"]);
+  });
+
+  it("returns nothing for an empty payload so the section can stay hidden", () => {
+    expect(visibleRecommendedTests(parseRecommendedTests(null), now)).toEqual([]);
+    expect(visibleRecommendedTests(parseRecommendedTests([]), now)).toEqual([]);
   });
 });

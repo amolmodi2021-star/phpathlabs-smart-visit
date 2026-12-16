@@ -12,6 +12,7 @@ const routerMock = vi.hoisted(() => ({
 const portalMock = vi.hoisted(() => ({
   lookupShareLink: vi.fn(),
   fetchPortalBundle: vi.fn(),
+  fetchPortalRecommendedTests: vi.fn().mockResolvedValue([]),
   logEvent: vi.fn().mockResolvedValue(undefined),
   startSession: vi.fn().mockResolvedValue(undefined),
   heartbeatSession: vi.fn().mockResolvedValue(undefined),
@@ -119,6 +120,7 @@ beforeEach(() => {
     registration,
   }));
   portalMock.fetchPortalBundle.mockResolvedValue(bundle);
+  portalMock.fetchPortalRecommendedTests.mockResolvedValue([]);
 });
 
 afterEach(() => {
