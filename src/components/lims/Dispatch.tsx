@@ -552,6 +552,7 @@ const Dispatch = () => {
       (data || []).forEach((t: any) => { map[t.id] = t; });
       return map;
     },
+    enabled: tabActive,
     staleTime: 600_000,
   });
 
@@ -561,6 +562,7 @@ const Dispatch = () => {
       const { data } = await supabase.from("pickup_points").select("id, billing_type").eq("billing_type", "credit");
       return (data || []).map((p: any) => p.id) as string[];
     },
+    enabled: tabActive,
     staleTime: 600_000,
   });
   const creditPickupSet = useMemo(() => new Set(creditPickupIds), [creditPickupIds]);
