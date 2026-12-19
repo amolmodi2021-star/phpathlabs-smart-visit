@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import DeletePasswordDialog from "@/components/DeletePasswordDialog";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 interface Doctor {
   id: string;
@@ -21,6 +22,7 @@ interface Props {
 
 export default function DoctorAutocomplete({ value, onChange, disabled, placeholder = "SELF", className }: Props) {
   const qc = useQueryClient();
+  const tabActive = useLimsTabActive();
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<Doctor | null>(null);
@@ -37,6 +39,7 @@ export default function DoctorAutocomplete({ value, onChange, disabled, placehol
       if (error) throw error;
       return (data || []) as Doctor[];
     },
+    enabled: tabActive,
   });
 
   useEffect(() => {
