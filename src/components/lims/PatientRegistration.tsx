@@ -403,7 +403,7 @@ const PatientRegistration = ({
     const key = (name: string, mob: string) => `${(name || "").toUpperCase()}|${mob}`;
 
     // 1. Search patient_master (canonical source — includes legacy imports)
-    const { data: pm } = await supabase.from("patient_master").select("*").ilike("mobile_number", `%${digits}%`).limit(10);
+    const { data: pm } = await supabase.from("patient_master").select("patient_name, title, gender, date_of_birth, email, umr_id, mobile_number, address, source").ilike("mobile_number", `%${digits}%`).limit(10);
     (pm || []).forEach((p: any) => {
       const k = key(p.patient_name, p.mobile_number);
       if (!seen.has(k)) {
@@ -418,7 +418,7 @@ const PatientRegistration = ({
     });
 
     // 2. Search patient_registrations (fallback for any UMR not yet in master)
-    const { data: regs } = await supabase.from("patient_registrations").select("*").ilike("mobile_number", `%${digits}%`).eq("bill_cancelled", false).order("created_at", { ascending: false }).limit(10);
+    const { data: regs } = await supabase.from("patient_registrations").select("patient_name, title, gender, dob, email, doctor_name, umr_number, mobile_number, address").ilike("mobile_number", `%${digits}%`).eq("bill_cancelled", false).order("created_at", { ascending: false }).limit(10);
     (regs || []).forEach((r: any) => {
       const k = key(r.patient_name, r.mobile_number);
       if (!seen.has(k)) {
@@ -434,7 +434,7 @@ const PatientRegistration = ({
     // 3. crm_contacts lookup removed — CRM module disabled (cost optimization 2026-04-28)
 
     // 4. Search estimates
-    const { data: est } = await supabase.from("estimates").select("*").ilike("whatsapp_number", `%${digits}%`).limit(10);
+    const { data: est } = await supabase.from("estimates").select("patient_name, title, gender, dob, email, doctor_name, whatsapp_number").ilike("whatsapp_number", `%${digits}%`).limit(10);
     (est || []).forEach((e: any) => {
       const k = key(e.patient_name, e.whatsapp_number);
       if (!seen.has(k)) {

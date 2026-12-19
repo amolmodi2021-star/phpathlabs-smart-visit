@@ -240,11 +240,19 @@ export default function WhatsAppChat() {
 
   // ─── REALTIME ───
   useEffect(() => {
+    let contactsTimer: ReturnType<typeof setTimeout> | null = null;
+    const refreshContacts = () => {
+      if (contactsTimer) clearTimeout(contactsTimer);
+      contactsTimer = setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ["wa-contacts"] });
+        contactsTimer = null;
+      }, 750);
+    };
     const channel = supabase
       .channel("wa-chat-realtime")
       .on("postgres_changes", { event: "*", schema: "public", table: "webhook_messages" }, (payload) => {
-        // Invalidate contacts to update last message & unread counts
-        queryClient.invalidateQueries({ queryKey: ["wa-contacts"] });
+        // Coalesce bursts of inserts and delivery-status updates into one contact reload.
+        refreshContacts();
 
         // If viewing a conversation, also refresh messages
         if (selectedMobile) {
@@ -286,7 +294,10 @@ export default function WhatsAppChat() {
       Notification.requestPermission();
     }
 
-    return () => { supabase.removeChannel(channel); };
+    return () => {
+      if (contactsTimer) clearTimeout(contactsTimer);
+      supabase.removeChannel(channel);
+    };
   }, [queryClient, selectedMobile]);
 
   // (message_send_log realtime subscription removed — chat now reads only from webhook_messages)

@@ -155,7 +155,7 @@ const Dashboard = () => {
       for (;;) {
         const { data, error } = await supabase
           .from("payment_transactions" as any)
-          .select("*")
+          .select("id, registration_id, invoice_number, patient_name, transaction_date, transaction_type, direction, gross_amount, discount_amount, final_amount, paid_amount, due_amount, total_amount, refund_amount, cash_amount, gpay_amount, paytm_amount, neft_amount, credit_card_amount, performed_by, remarks")
           .gte("transaction_date", from)
           .lte("transaction_date", to)
           .order("transaction_date", { ascending: true })

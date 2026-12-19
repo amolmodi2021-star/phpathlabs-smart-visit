@@ -22,7 +22,7 @@ import DeletePasswordDialog from "@/components/DeletePasswordDialog";
 import EditHomeVisitDialog from "@/components/EditHomeVisitDialog";
 import HomeVisitRegistrationWizard from "@/components/lims/HomeVisitRegistrationWizard";
 import AddHomeVisitDialog from "@/components/AddHomeVisitDialog";
-import { revertHomeVisitToPendingIfUnregistered } from "@/lib/homeVisitDuplicates";
+import { revertHomeVisitToPendingIfUnregistered, revertUnregisteredHomeVisitsToPending } from "@/lib/homeVisitDuplicates";
 import PaymentDetailsDialog from "@/components/PaymentDetailsDialog";
 import ReceiptViewDialog from "@/components/ReceiptViewDialog";
 import MessagePreviewDialog from "@/components/MessagePreviewDialog";
@@ -119,16 +119,13 @@ const HomeVisits = () => {
     if (!candidates.length) return;
     let cancelled = false;
     (async () => {
-      let changed = 0;
-      for (const v of candidates) {
-        try {
-          if (await revertHomeVisitToPendingIfUnregistered(v.id)) changed += 1;
-        } catch (e) {
-          console.warn("revertHomeVisitToPendingIfUnregistered failed", v.id, e);
+      try {
+        const changed = await revertUnregisteredHomeVisitsToPending(candidates.map((v) => v.id));
+        if (!cancelled && changed > 0) {
+          qc.invalidateQueries({ queryKey: ["home_visits"] });
         }
-      }
-      if (!cancelled && changed > 0) {
-        qc.invalidateQueries({ queryKey: ["home_visits"] });
+      } catch (e) {
+        console.warn("revertUnregisteredHomeVisitsToPending failed", e);
       }
     })();
     return () => {

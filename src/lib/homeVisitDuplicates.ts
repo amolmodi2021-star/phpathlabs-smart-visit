@@ -99,25 +99,53 @@ export async function cancelOrphanDuplicateHomeVisits(registeredVisitId: string)
  * (wizard abandoned), put it back to Pending.
  */
 export async function revertHomeVisitToPendingIfUnregistered(visitId: string): Promise<boolean> {
-  if (!visitId) return false;
+  const changed = await revertUnregisteredHomeVisitsToPending([visitId]);
+  return changed > 0;
+}
 
-  const { data: visit, error: vErr } = await supabase
+/** Same heal as the single-visit helper, batched for a visible list. */
+export async function revertUnregisteredHomeVisitsToPending(visitIds: string[]): Promise<number> {
+  const ids = [...new Set((visitIds || []).map((id) => String(id || "").trim()).filter(Boolean))];
+  if (!ids.length) return 0;
+
+  const { data: visits, error: vErr } = await supabase
     .from("home_visits")
     .select("id, status")
-    .eq("id", visitId)
-    .maybeSingle();
+    .in("id", ids);
   if (vErr) throw new Error(vErr.message);
-  if (!visit) return false;
 
-  const status = String(visit.status || "");
-  if (status !== "Completed" && status !== "Registered") return false;
+  const candidates = (visits || [])
+    .filter((visit) => {
+      const status = String(visit.status || "");
+      return visit.id && (status === "Completed" || status === "Registered");
+    })
+    .map((visit) => String(visit.id));
+  if (!candidates.length) return 0;
 
-  const { count, error: cErr } = await supabase
-    .from("patient_registrations")
-    .select("id", { count: "exact", head: true })
-    .eq("home_visit_id", visitId);
-  if (cErr) throw new Error(cErr.message);
-  if ((count || 0) > 0) return false;
+  const linked = new Set<string>();
+  const pageSize = 1000;
+  for (let i = 0; i < candidates.length; i += 100) {
+    const chunk = candidates.slice(i, i + 100);
+    let fromIdx = 0;
+    for (;;) {
+      const { data: regs, error: cErr } = await supabase
+        .from("patient_registrations")
+        .select("id, home_visit_id")
+        .in("home_visit_id", chunk)
+        .order("id", { ascending: true })
+        .range(fromIdx, fromIdx + pageSize - 1);
+      if (cErr) throw new Error(cErr.message);
+      const rows = regs || [];
+      for (const row of rows) {
+        const visitId = String(row.home_visit_id || "").trim();
+        if (visitId) linked.add(visitId);
+      }
+      if (rows.length < pageSize) break;
+      fromIdx += pageSize;
+    }
+  }
+  const orphanIds = candidates.filter((id) => !linked.has(id));
+  if (!orphanIds.length) return 0;
 
   const { error: uErr } = await supabase
     .from("home_visits")
@@ -125,7 +153,7 @@ export async function revertHomeVisitToPendingIfUnregistered(visitId: string): P
       status: "Pending",
       updated_at: new Date().toISOString(),
     } as any)
-    .eq("id", visitId);
+    .in("id", orphanIds);
   if (uErr) throw new Error(uErr.message);
-  return true;
+  return orphanIds.length;
 }
