@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { toast } from "sonner";
 import { Edit2, Search } from "lucide-react";
 import { resolveTrendDisplayRange } from "@/lib/reportHistoricalTrends";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 
 type TrendParamRow = {
   id: string;
@@ -39,6 +40,7 @@ function formatClinical(p: TrendParamRow): string {
  */
 const HistoricalTrendsSettings = () => {
   const qc = useQueryClient();
+  const screenActive = useLimsScreenActive();
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<TrendParamRow | null>(null);
   const [low, setLow] = useState("");
@@ -59,6 +61,7 @@ const HistoricalTrendsSettings = () => {
       if (error) throw error;
       return (data || []) as TrendParamRow[];
     },
+    enabled: screenActive,
   });
 
   const filtered = useMemo(() => {

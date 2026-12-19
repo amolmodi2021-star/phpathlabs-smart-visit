@@ -19,6 +19,7 @@ import {
 import { toast } from "sonner";
 import { Download, Upload, FileSpreadsheet, AlertCircle, Trash2, Search, Loader2 } from "lucide-react";
 import PasswordGate from "@/components/PasswordGate";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 import {
   downloadLegacyTemplate,
   downloadSkippedReport,
@@ -47,6 +48,7 @@ function formatImportedAt(iso: string | null): string {
 
 const LegacyPatientImportInner = () => {
   const qc = useQueryClient();
+  const screenActive = useLimsScreenActive();
   const [file, setFile] = useState<File | null>(null);
   const job = useSyncExternalStore(subscribeLegacyImportJob, getLegacyImportJob, getLegacyImportJob);
   const importing = job.importing;
@@ -69,11 +71,13 @@ const LegacyPatientImportInner = () => {
   const { data, isLoading, isFetching, isError, error } = useQuery({
     queryKey: ["legacy_patients", debouncedSearch, page],
     queryFn: () => fetchLegacyPatients({ search: debouncedSearch, page, pageSize: PAGE_SIZE }),
+    enabled: screenActive,
   });
 
   const { data: umrStatus } = useQuery({
     queryKey: ["umr_allocator_status"],
     queryFn: fetchUmrAllocatorStatus,
+    enabled: screenActive,
   });
 
   const rows = data?.rows || [];

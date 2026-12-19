@@ -366,7 +366,7 @@ const CbcTab = () => {
 
   const { data: historicalResults = [] } = useQuery({
     queryKey: ["cbc_historical_results", expandedReg?.umr_number, expandedId],
-    enabled: !!expandedReg?.umr_number && !!expandedId,
+    enabled: tabActive && !!expandedReg?.umr_number && !!expandedId,
     queryFn: async () => {
       const { data: sameUmrRegs } = await supabase
         .from("patient_registrations")

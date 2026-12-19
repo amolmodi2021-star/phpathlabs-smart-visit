@@ -22,6 +22,7 @@ import { DescriptiveCombobox } from "./DescriptiveCombobox";
 import TimeResultInput from "./TimeResultInput";
 import OutsourcedPdfEditor, { type OutsourcedPdfEditorHandle } from "./OutsourcedPdfEditor";
 import { useMasterLookup } from "@/hooks/useMasterLookup";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 import { expandRegistrationTests } from "@/lib/expandRegistrationTests";
 import { findPatientResultRow } from "@/lib/patientResultLookup";
@@ -81,6 +82,7 @@ const OS_PAGE_SIZE = 50;
 
 const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
   const qc = useQueryClient();
+  const tabActive = useLimsTabActive();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [osPage, setOsPage] = useState(0);
@@ -93,7 +95,7 @@ const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
   const [savingKey, setSavingKey] = useState<string | null>(null);
   const pdfEditorRef = useRef<OutsourcedPdfEditorHandle | null>(null);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
-  const { data: outsourceLabs = [] } = useMasterLookup("outsource_lab");
+  const { data: outsourceLabs = [] } = useMasterLookup("outsource_lab", tabActive);
 
   // Selection & mark-as-sent state
   const [selectedTests, setSelectedTests] = useState<Set<string>>(new Set());
@@ -189,6 +191,7 @@ const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
       const candidates = await fetchOutsourcedCandidateIds();
       return await fetchFilteredSortedIds(candidates, debouncedSearch);
     },
+    enabled: tabActive,
     staleTime: 120_000,
   });
   const osCount = pendingIds.length;
@@ -199,7 +202,7 @@ const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
   // Fetch page of registrations (narrow columns)
   const { data: acceptedRegs = [], isLoading: loadingRegs } = useQuery({
     queryKey: ["outsourced_accepted_regs", pageKey],
-    enabled: pageIds.length > 0,
+    enabled: tabActive && pageIds.length > 0,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("patient_registrations")
@@ -222,6 +225,7 @@ const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
       (data || []).forEach((t: any) => { map[t.id] = t; });
       return map;
     },
+    enabled: tabActive,
     staleTime: 600_000,
   });
 
@@ -230,7 +234,7 @@ const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
   // Snips for this page only
   const { data: existingSnips = [] } = useQuery({
     queryKey: ["outsourced_snips", pageKey],
-    enabled: regIds.length > 0,
+    enabled: tabActive && regIds.length > 0,
     queryFn: async () => {
       return await fetchAllByIds<any>(
         "outsourced_test_snips",
@@ -245,7 +249,7 @@ const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
   // sample_tubes leaves for this page
   const { data: leafTestIdsByReg = {} } = useQuery({
     queryKey: ["outsourced_sample_tubes_leaves", pageKey],
-    enabled: regIds.length > 0,
+    enabled: tabActive && regIds.length > 0,
     queryFn: async () => {
       const rows = await fetchAllByIds<any>(
         "sample_tubes",
@@ -268,7 +272,7 @@ const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
   // Manual results for this page
   const { data: existingResults = [] } = useQuery({
     queryKey: ["outsourced_manual_results", pageKey],
-    enabled: regIds.length > 0,
+    enabled: tabActive && regIds.length > 0,
     queryFn: async () => {
       return await fetchAllByIds<any>(
         "patient_results",
@@ -295,6 +299,7 @@ const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
       });
       return map;
     },
+    enabled: tabActive,
     staleTime: 600_000,
   });
 
@@ -313,6 +318,7 @@ const OutsourcedResults = ({ externalSearch }: { externalSearch?: string }) => {
       });
       return map;
     },
+    enabled: tabActive,
     staleTime: 600_000,
   });
 

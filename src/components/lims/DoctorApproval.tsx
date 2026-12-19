@@ -97,7 +97,7 @@ const DoctorApproval = () => {
   const qc = useQueryClient();
   const tabActive = useLimsTabActive();
   useLimsPipelineRealtime("doctor_approval");
-  const { data: masterMachines = [] } = useMasterLookup("machine_name");
+  const { data: masterMachines = [] } = useMasterLookup("machine_name", tabActive);
   const [activeSection, setActiveSection] = useState<"approval" | "modified">("approval");
   const [mode, setMode] = useState<"patient" | "machine">("patient");
   const [search, setSearch] = useState("");
@@ -345,7 +345,7 @@ const DoctorApproval = () => {
   // Historical
   const expandedUmr = useMemo(() => { if (!expandedPatient) return null; const reg = registrations.find((r: any) => r.id === expandedPatient); return reg?.umr_number || null; }, [expandedPatient, registrations]);
   const { data: historicalResults = [] } = useQuery({
-    queryKey: ["historical_results_dr", expandedUmr, expandedPatient], enabled: !!expandedUmr && !!expandedPatient,
+    queryKey: ["historical_results_dr", expandedUmr, expandedPatient], enabled: tabActive && !!expandedUmr && !!expandedPatient,
     queryFn: async () => {
       const { data: sameUmrRegs } = await supabase.from("patient_registrations").select("id").eq("umr_number", expandedUmr!).neq("id", expandedPatient!);
       const rIds = (sameUmrRegs || []).map((r: any) => r.id); if (rIds.length === 0) return [];
