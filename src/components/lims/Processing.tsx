@@ -49,6 +49,7 @@ import type {
   ProcessingTubeCard,
 } from "@/lib/processingBoard";
 import { getTubeColorHex } from "@/lib/tubeColors";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 function InterfaceStatusBadge({
   status,
@@ -200,6 +201,7 @@ function TubeRow({
 }
 
 const Processing = () => {
+  const tabActive = useLimsTabActive();
   const [, setSearchParams] = useSearchParams();
   const today = localDayString();
   const [fromDay, setFromDay] = useState(() => addDaysToDayString(today, -1));
@@ -226,6 +228,7 @@ const Processing = () => {
       const candidates = await fetchResultsEntryCandidateIds();
       return fetchFilteredSortedIds(candidates, debouncedSearch);
     },
+    enabled: tabActive,
     staleTime: 60_000,
   });
 
@@ -242,7 +245,7 @@ const Processing = () => {
       toDay,
       includeRepeat,
     ],
-    enabled: true,
+    enabled: tabActive,
     queryFn: () =>
       fetchProcessingBoardForIds(candidateIds, {
         acceptedFromDay: fromDay || null,

@@ -19,6 +19,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, Loader2, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -102,6 +103,7 @@ function SortableMachineRow({
 
 const ProcessingMachineSettings = () => {
   const qc = useQueryClient();
+  const screenActive = useLimsScreenActive();
   const [order, setOrder] = useState<string[]>([...DEFAULT_PROCESSING_MACHINE_HIERARCHY]);
   const [dirty, setDirty] = useState(false);
   const [customName, setCustomName] = useState("");
@@ -115,14 +117,16 @@ const ProcessingMachineSettings = () => {
   const { data: saved, isLoading } = useQuery({
     queryKey: ["processing_machine_hierarchy"],
     queryFn: fetchProcessingHierarchy,
+    enabled: screenActive,
   });
 
   const { data: discovered = [] } = useQuery({
     queryKey: ["processing_discovered_instruments"],
     queryFn: fetchDiscoveredInstrumentNames,
+    enabled: screenActive,
   });
 
-  const { data: masterMachines = [] } = useMasterLookup("machine_name");
+  const { data: masterMachines = [] } = useMasterLookup("machine_name", screenActive);
 
   useEffect(() => {
     if (saved && !dirty) {

@@ -56,7 +56,9 @@ const LimsSettings = () => {
         </SettingsPanelActiveContext.Provider>
       </TabsContent>
       <TabsContent value="processing_machines" forceMount className="data-[state=inactive]:hidden">
-        <ProcessingMachineSettings />
+        <SettingsPanelActiveContext.Provider value={limsTabActive && settingsTab === "processing_machines"}>
+          <ProcessingMachineSettings />
+        </SettingsPanelActiveContext.Provider>
       </TabsContent>
       <TabsContent value="sample_reminder" forceMount className="data-[state=inactive]:hidden">
         <SettingsPanelActiveContext.Provider value={limsTabActive && settingsTab === "sample_reminder"}>
