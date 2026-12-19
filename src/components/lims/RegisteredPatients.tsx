@@ -18,6 +18,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Calendar } from "@/components/ui/calendar";
 import { cn } from "@/lib/utils";
 import { patientDisplayName } from "@/lib/patientDisplayName";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 /** List page size — cumulative Load more (+10). */
 const LIST_BATCH = 10;
@@ -28,6 +29,7 @@ const LIST_SELECT =
 
 const RegisteredPatients = () => {
   const qc = useQueryClient();
+  const tabActive = useLimsTabActive();
   useLimsPipelineRealtime("registered_patients");
   const [search, setSearch] = useState("");
   /** Applied only when user clicks Search / presses Enter — not on keystrokes. */
@@ -78,6 +80,7 @@ const RegisteredPatients = () => {
       const { data } = await supabase.from("channels").select("id, name, billing_type");
       return (data || []) as { id: string; name: string; billing_type: string }[];
     },
+    enabled: tabActive,
     staleTime: 600_000,
   });
 
@@ -87,6 +90,7 @@ const RegisteredPatients = () => {
       const { data } = await supabase.from("pickup_points").select("id, name, billing_type");
       return (data || []) as { id: string; name: string; billing_type: string }[];
     },
+    enabled: tabActive,
     staleTime: 600_000,
   });
 
@@ -129,6 +133,7 @@ const RegisteredPatients = () => {
       if (error) throw error;
       return count || 0;
     },
+    enabled: tabActive,
     staleTime: 120_000,
   });
 
@@ -153,6 +158,7 @@ const RegisteredPatients = () => {
       });
       return rows;
     },
+    enabled: tabActive,
     staleTime: 120_000,
   });
 

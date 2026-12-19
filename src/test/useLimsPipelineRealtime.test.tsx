@@ -247,4 +247,39 @@ describe("useLimsPipelineRealtime results notifier", () => {
     expect(invalidate).toHaveBeenCalledTimes(2);
     expect(intervalSpy).not.toHaveBeenCalled();
   });
+
+  it("unsubscribes while the Results tab is hidden and catches up when it returns", () => {
+    const queryClient = createQueryClient();
+    const invalidate = vi
+      .spyOn(queryClient, "invalidateQueries")
+      .mockResolvedValue(undefined);
+
+    const { rerender } = renderHook(
+      ({ enabled }) =>
+        useLimsPipelineRealtime("results", 500, {
+          expandedRegistrationId: "reg-1",
+          candidateRegistrationIds: ["reg-1"],
+          enabled,
+        }),
+      {
+        initialProps: { enabled: true },
+        wrapper: wrapperFor(queryClient),
+      },
+    );
+
+    expect(realtimeMock.channelFactory).toHaveBeenCalledTimes(1);
+
+    rerender({ enabled: false });
+    expect(realtimeMock.removeChannel).toHaveBeenCalledTimes(1);
+
+    realtimeMock.channelFactory.mockClear();
+    rerender({ enabled: true });
+    expect(realtimeMock.channelFactory).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      realtimeMock.statusCallback?.("SUBSCRIBED");
+      vi.advanceTimersByTime(500);
+    });
+    expect(invalidate).toHaveBeenCalledTimes(2);
+  });
 });

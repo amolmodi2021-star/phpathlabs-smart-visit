@@ -500,7 +500,7 @@ const Dispatch = () => {
 
   const { data: failedWaJobs = [] } = useQuery({
     queryKey: ["dispatch_failed_wa_outbox", regKey],
-    enabled: regIds.length > 0,
+    enabled: tabActive && regIds.length > 0,
     queryFn: async () => {
       const cols = "id, kind, registration_id, invoice_number, phone, last_error, attempts, status";
       const [byReg, byInv] = await Promise.all([
@@ -572,7 +572,7 @@ const Dispatch = () => {
   };
 
   // ─── Detail queries: only for the selected registration ───
-  const detailEnabled = !!selectedPatientId;
+  const detailEnabled = tabActive && !!selectedPatientId;
 
   const { data: detailResults = [], isFetched: detailResultsFetched, isLoading: loadingDetailResults } = useQuery({
     queryKey: ["dispatch_detail_results", selectedPatientId],

@@ -17,12 +17,14 @@ import InvoicePreview from "./InvoicePreview";
 import { logPaymentTransaction } from "@/lib/paymentTransactions";
 import { capAmountToRemaining, remainingDue, sumPaymentEntries } from "@/lib/billPayment";
 import { patientDisplayName } from "@/lib/patientDisplayName";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 const PAYMENT_MODES = ["Cash", "GPay", "Paytm", "Credit Card", "NEFT"];
 const PAGE_SIZE = 50;
 
 const DuePayments = () => {
   const queryClient = useQueryClient();
+  const tabActive = useLimsTabActive();
   useLimsPipelineRealtime("due");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -67,6 +69,7 @@ const DuePayments = () => {
       if (error) throw error;
       return count || 0;
     },
+    enabled: tabActive,
   });
 
   const { data: patients = [], isLoading } = useQuery({
@@ -78,6 +81,7 @@ const DuePayments = () => {
       if (error) throw error;
       return data || [];
     },
+    enabled: tabActive,
   });
 
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));

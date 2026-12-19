@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -10,13 +10,18 @@ import {
   GOOGLE_REVIEW_TEMPLATE_KEY,
   buildGoogleReviewMessage,
 } from "@/lib/googleReviewRequest";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 
 const GoogleReviewSettings = () => {
+  const screenActive = useLimsScreenActive();
   const [value, setValue] = useState(DEFAULT_GOOGLE_REVIEW_TEMPLATE);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
+    if (!screenActive || loadedRef.current) return;
+    loadedRef.current = true;
     (async () => {
       const { data, error } = await supabase
         .from("message_templates")
@@ -27,7 +32,7 @@ const GoogleReviewSettings = () => {
       else if (data?.template_value) setValue(String(data.template_value));
       setLoading(false);
     })();
-  }, []);
+  }, [screenActive]);
 
   const save = async () => {
     setSaving(true);

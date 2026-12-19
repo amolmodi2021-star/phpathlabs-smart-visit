@@ -17,9 +17,11 @@ import {
   defaultPreviousMonthRange,
 } from "@/lib/pickupBilling";
 import { reprocessPickupInvoice } from "@/lib/pickupInvoiceReprocess";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 const BillingGenerate = () => {
   const qc = useQueryClient();
+  const tabActive = useLimsTabActive();
   const def = defaultPreviousMonthRange();
   const [from, setFrom] = useState(def.from);
   const [to, setTo] = useState(def.to);
@@ -29,6 +31,7 @@ const BillingGenerate = () => {
   const { data: pickups = [] } = useQuery({
     queryKey: ["credit_pickup_points"],
     queryFn: getCreditPickupPoints,
+    enabled: tabActive,
   });
 
   // Default: select all on first load
@@ -42,13 +45,13 @@ const BillingGenerate = () => {
   const { data: previewRegs = [], isFetching: loadingPreview } = useQuery({
     queryKey: ["eligible_regs", previewId, from, to],
     queryFn: () => getEligibleRegistrations(previewId, from, to),
-    enabled: !!previewId && !!from && !!to,
+    enabled: tabActive && !!previewId && !!from && !!to,
   });
 
   const { data: periodInvoices = [] } = useQuery({
     queryKey: ["pickup_invoices_period", from, to],
     queryFn: () => getInvoicesForPeriod(from, to),
-    enabled: !!from && !!to,
+    enabled: tabActive && !!from && !!to,
   });
   const invoiceByPickup = useMemo(() => {
     const m = new Map<string, (typeof periodInvoices)[number]>();

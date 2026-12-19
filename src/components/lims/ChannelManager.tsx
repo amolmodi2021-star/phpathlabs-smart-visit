@@ -11,9 +11,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { toast } from "sonner";
 import { Plus, Edit, Trash2, DollarSign } from "lucide-react";
 import { getTests } from "@/lib/tests";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 
 const ChannelManager = () => {
   const qc = useQueryClient();
+  const screenActive = useLimsScreenActive();
   const [formOpen, setFormOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -33,9 +35,10 @@ const ChannelManager = () => {
       const { data } = await supabase.from("channels").select("*").order("name");
       return (data || []) as any[];
     },
+    enabled: screenActive,
   });
 
-  const { data: tests = [] } = useQuery({ queryKey: ["tests"], queryFn: getTests });
+  const { data: tests = [] } = useQuery({ queryKey: ["tests"], queryFn: getTests, enabled: screenActive });
 
   const { data: prices = [] } = useQuery({
     queryKey: ["channel_prices", pricingChannelId],
@@ -44,7 +47,7 @@ const ChannelManager = () => {
       const { data } = await supabase.from("channel_prices").select("*").eq("channel_id", pricingChannelId);
       return (data || []) as any[];
     },
-    enabled: !!pricingChannelId,
+    enabled: screenActive && !!pricingChannelId,
   });
 
   const resetForm = () => {

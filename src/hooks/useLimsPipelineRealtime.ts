@@ -14,6 +14,8 @@ import { shortIdsKey } from "@/lib/queryKeys";
 interface ResultsRealtimeState {
   expandedRegistrationId?: string | null;
   candidateRegistrationIds?: readonly string[];
+  /** When false, unsubscribe and catch up on the next enable. Defaults to true. */
+  enabled?: boolean;
 }
 
 const DEFAULT_RESULTS_DEBOUNCE_MS = 750;
@@ -35,9 +37,17 @@ export function useLimsPipelineRealtime(
   candidateRegistrationIdsRef.current = new Set(
     resultsState.candidateRegistrationIds ?? [],
   );
+  const enabled = resultsState.enabled !== false;
+  const pausedRef = useRef(false);
 
   useEffect(() => {
     if (module !== "results") return;
+    if (!enabled) {
+      pausedRef.current = true;
+      return;
+    }
+    let pendingResumeCatchUp = pausedRef.current;
+    pausedRef.current = false;
 
     const affectedRegistrationIds = new Set<string>();
     let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -131,7 +141,8 @@ export function useLimsPipelineRealtime(
       .subscribe((status) => {
         if (disposed) return;
         if (status === "SUBSCRIBED") {
-          if (subscribedOnce && disconnectedAfterSubscribe) {
+          if ((subscribedOnce && disconnectedAfterSubscribe) || pendingResumeCatchUp) {
+            pendingResumeCatchUp = false;
             scheduleCatchUp();
           }
           subscribedOnce = true;
@@ -172,5 +183,5 @@ export function useLimsPipelineRealtime(
       }
       void supabase.removeChannel(channel);
     };
-  }, [module, debounceMs, queryClient]);
+  }, [module, debounceMs, queryClient, enabled]);
 }

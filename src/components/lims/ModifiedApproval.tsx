@@ -24,6 +24,7 @@ import { PATIENT_RESULTS_SELECT_MODIFIED } from "@/lib/patientResultsSelect";
 import { shortIdsKey } from "@/lib/queryKeys";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { isSnipResultRow, snipImageUrlsFromRow } from "@/lib/outsourcedResultMode";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 /** Lean list only — never pull test_results JSONB for the whole page. */
 const REPORT_LIST_SELECT =
@@ -33,6 +34,7 @@ const PAGE_SIZE = 10;
 
 const ModifiedApproval = () => {
   const qc = useQueryClient();
+  const tabActive = useLimsTabActive();
   useLimsPipelineRealtime("modified_approval");
   const [search, setSearch] = useState("");
   const [appliedSearch, setAppliedSearch] = useState("");
@@ -84,6 +86,7 @@ const ModifiedApproval = () => {
       const { data, count } = await query;
       return { rows: (data || []) as any[], total: count || 0 };
     },
+    enabled: tabActive,
   });
 
   const approvedReports = pagedReports?.rows || [];
@@ -96,7 +99,7 @@ const ModifiedApproval = () => {
     [approvedReports, expandedPatient],
   );
   const detailRegId = expandedReport?.registration_id || null;
-  const detailEnabled = !!expandedPatient && !!detailRegId;
+  const detailEnabled = tabActive && !!expandedPatient && !!detailRegId;
   const detailKey = shortIdsKey(detailRegId ? [detailRegId] : [], "ma");
 
   // Detail fetches ONLY for the expanded report

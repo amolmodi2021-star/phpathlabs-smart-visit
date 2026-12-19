@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { getCurrentUserName } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Eye, EyeOff, KeyRound, Loader2, CheckCircle2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 
 type Status = {
   configured?: boolean;
@@ -22,6 +23,8 @@ type Status = {
 };
 
 export default function OpenAiSettingsPanel() {
+  const screenActive = useLimsScreenActive();
+  const loadedRef = useRef(false);
   const [status, setStatus] = useState<Status | null>(null);
   const [apiKey, setApiKey] = useState("");
   const [modelOverride, setModelOverride] = useState("");
@@ -39,8 +42,10 @@ export default function OpenAiSettingsPanel() {
   }, []);
 
   useEffect(() => {
+    if (!screenActive || loadedRef.current) return;
+    loadedRef.current = true;
     void loadStatus().catch((e) => toast.error(e?.message || "Failed to load OpenAI status"));
-  }, [loadStatus]);
+  }, [loadStatus, screenActive]);
 
   const invoke = async (action: string, extra: Record<string, unknown> = {}) => {
     setBusy(action);

@@ -10,6 +10,7 @@ import { ChevronDown, ChevronUp } from "lucide-react";
 import { format } from "date-fns";
 import PaginatedTableFooter from "@/components/ui/PaginatedTableFooter";
 import { patientDisplayName } from "@/lib/patientDisplayName";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 const PAGE_SIZE = 50;
 
@@ -18,6 +19,7 @@ const PAGE_SIZE = 50;
  * Registration now happens from Home Visits → Completed (same New Registration form).
  */
 const CompletedHomeVisits = () => {
+  const tabActive = useLimsTabActive();
   useLimsPipelineRealtime("completed_hv");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -56,19 +58,22 @@ const CompletedHomeVisits = () => {
       if (error) throw error;
       return { rows: (data || []) as any[], total: count || 0 };
     },
+    enabled: tabActive,
     placeholderData: keepPreviousData,
   });
 
   const completedVisits = pagedData?.rows || [];
   const total = pagedData?.total || 0;
+  const pageVisitIds = completedVisits.map((v: any) => v.id).filter(Boolean);
 
   const { data: registeredIds = new Set() } = useQuery({
-    queryKey: ["registered_home_visit_ids"],
+    queryKey: ["registered_home_visit_ids", pageVisitIds.join(",")],
+    enabled: tabActive && pageVisitIds.length > 0,
     queryFn: async () => {
       const { data } = await supabase
         .from("patient_registrations")
         .select("home_visit_id")
-        .not("home_visit_id", "is", null);
+        .in("home_visit_id", pageVisitIds);
       return new Set((data || []).map((r: any) => r.home_visit_id).filter(Boolean));
     },
   });

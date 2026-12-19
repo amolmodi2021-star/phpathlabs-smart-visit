@@ -162,7 +162,7 @@ const ResultsEntry = () => {
   const qc = useQueryClient();
   const tabActive = useLimsTabActive();
   const [searchParams] = useSearchParams();
-  const { data: masterMachines = [] } = useMasterLookup("machine_name");
+  const { data: masterMachines = [] } = useMasterLookup("machine_name", tabActive);
   const [mode, setMode] = useState<"patient" | "machine" | "outsourced">("patient");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -262,6 +262,7 @@ const ResultsEntry = () => {
   useLimsPipelineRealtime("results", 750, {
     expandedRegistrationId: expandedPatient,
     candidateRegistrationIds: pendingIds,
+    enabled: tabActive,
   });
 
   const machineFilterActive = mode === "machine" && selectedMachine !== "all";
@@ -269,7 +270,7 @@ const ResultsEntry = () => {
   // Lean instrument map for machine-wise expand filter + machine dropdown
   const { data: testsInstrumentMap = {} as Record<string, string> } = useQuery({
     queryKey: ["results_tests_instrument_map"],
-    enabled: mode === "machine",
+    enabled: tabActive && mode === "machine",
     queryFn: async () => {
       const { data } = await supabase.from("tests").select("id, instrument_name");
       const map: Record<string, string> = {};
@@ -557,7 +558,7 @@ const ResultsEntry = () => {
 
   const { data: historicalResults = [] } = useQuery({
     queryKey: ["historical_results", expandedUmr, expandedPatient],
-    enabled: !!expandedUmr && !!expandedPatient,
+    enabled: tabActive && !!expandedUmr && !!expandedPatient,
     queryFn: async () => {
       // First get all registration IDs for same UMR
       const { data: sameUmrRegs } = await supabase

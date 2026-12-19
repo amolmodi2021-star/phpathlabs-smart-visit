@@ -11,9 +11,10 @@ export interface LookupItem {
   mapped_value_2: string | null;
 }
 
-export function useMasterLookup(category: string) {
+export function useMasterLookup(category: string, enabled = true) {
   return useQuery({
     queryKey: ["master_lookup", category],
+    enabled,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("master_lookup")

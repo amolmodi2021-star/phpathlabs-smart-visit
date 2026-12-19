@@ -17,6 +17,7 @@ import jsPDF from "jspdf";
 import { patientDisplayName } from "@/lib/patientDisplayName";
 import { isHiddenDailyReportType, paymentRowGross, paymentRowPaid, paymentRowDue, mergeSameTimestampTestCancelRefunds } from "@/lib/dailyReportMetrics";
 import { fetchAllPages, fetchInIdChunks } from "@/lib/supabaseIdChunks";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 const TRANSACTION_LABELS: Record<string, string> = {
   registration_payment: "Registration",
@@ -32,6 +33,7 @@ const TRANSACTION_LABELS: Record<string, string> = {
 };
 
 const DailyReport = () => {
+  const tabActive = useLimsTabActive();
   const today = format(new Date(), "yyyy-MM-dd");
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [showAdminPwd, setShowAdminPwd] = useState(false);
@@ -80,6 +82,7 @@ const DailyReport = () => {
         return (data || []) as any[];
       });
     },
+    enabled: tabActive,
   });
 
   // Lookup registrations referenced by visible transactions to derive visit/source/billing columns
@@ -91,7 +94,7 @@ const DailyReport = () => {
 
   const { data: regLookup = [] } = useQuery({
     queryKey: ["daily-report-registrations", registrationIds],
-    enabled: registrationIds.length > 0,
+    enabled: tabActive && registrationIds.length > 0,
     queryFn: async () => {
       // One giant `.in(id, …)` 400s on a full month (~800 UUIDs). Chunk like Dashboard.
       return fetchInIdChunks(registrationIds, async (chunk) => {
@@ -111,6 +114,7 @@ const DailyReport = () => {
       const { data } = await supabase.from("channels").select("id, name, billing_type");
       return (data || []) as any[];
     },
+    enabled: tabActive,
   });
 
   const { data: pickupsLookup = [] } = useQuery({
@@ -119,6 +123,7 @@ const DailyReport = () => {
       const { data } = await supabase.from("pickup_points").select("id, name, billing_type");
       return (data || []) as any[];
     },
+    enabled: tabActive,
   });
 
   const regMap = useMemo(() => Object.fromEntries(regLookup.map((r: any) => [r.id, r])), [regLookup]);

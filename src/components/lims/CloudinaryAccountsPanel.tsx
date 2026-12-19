@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,7 @@ import {
   invalidateCloudinaryAccountCache,
   type CloudinaryPurpose,
 } from "@/lib/cardStorageCloudinary";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 
 type CloudinaryAccount = {
   id: string;
@@ -45,6 +46,8 @@ export default function CloudinaryAccountsPanel({
   const [editing, setEditing] = useState<CloudinaryAccount | null>(null);
   const [form, setForm] = useState({ account_name: "", cloud_name: "", upload_preset: "", api_key: "", api_secret: "" });
   const [showSecret, setShowSecret] = useState(false);
+  const screenActive = useLimsScreenActive();
+  const loadedPurposeRef = useRef<string | null>(null);
 
   const load = async () => {
     const { data, error } = await supabase
@@ -64,7 +67,12 @@ export default function CloudinaryAccountsPanel({
     }
     setAccounts((data || []) as CloudinaryAccount[]);
   };
-  useEffect(() => { void load(); }, [purpose]);
+  useEffect(() => {
+    if (!screenActive) return;
+    if (loadedPurposeRef.current === purpose) return;
+    loadedPurposeRef.current = purpose;
+    void load();
+  }, [purpose, screenActive]);
 
   const openAdd = () => {
     setEditing(null);

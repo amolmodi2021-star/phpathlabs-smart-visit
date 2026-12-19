@@ -18,6 +18,7 @@ import { buildSampleTubeGroups } from "@/lib/sampleTubeGrouping";
 import { registerPatientAtomic } from "@/lib/registerPatientAtomic";
 import { canSaveHvChargeOnly } from "@/lib/hvChargeOnly";
 import { useParamConflictHighlight } from "@/hooks/useParamConflictHighlight";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 import SelectedTestContentsButton from "@/components/lims/SelectedTestContentsButton";
 import InvoicePreview from "./InvoicePreview";
 import PatientSelectDialog, { type PatientPick } from "./PatientSelectDialog";
@@ -141,6 +142,7 @@ const PatientRegistration = ({
   embedded = false,
   onClose,
 }: PatientRegistrationProps = {}) => {
+  const tabActive = useLimsTabActive();
   const qc = useQueryClient();
   const searchRef = useRef<HTMLInputElement>(null);
   const draftBoot = useRef<RegistrationDraft | null | undefined>(undefined);
@@ -325,13 +327,14 @@ const PatientRegistration = ({
   }, [homeVisitOnly, homeVisitPrefill, allowHvCharges]);
 
   // Queries
-  const { data: tests = [] } = useQuery({ queryKey: ["all_selectable_tests"], queryFn: getAllSelectableTests });
+  const { data: tests = [] } = useQuery({ queryKey: ["all_selectable_tests"], queryFn: getAllSelectableTests, enabled: tabActive });
   const { data: pickupPoints = [] } = useQuery({
     queryKey: ["pickup_points"],
     queryFn: async () => {
       const { data } = await supabase.from("pickup_points").select("*").eq("status", "active").order("name");
       return (data || []) as any[];
     },
+    enabled: tabActive,
   });
   const { data: channels = [] } = useQuery({
     queryKey: ["channels"],
@@ -339,6 +342,7 @@ const PatientRegistration = ({
       const { data } = await supabase.from("channels").select("*").eq("status", "active").order("name");
       return (data || []) as any[];
     },
+    enabled: tabActive,
   });
   const { data: pickupPrices = [] } = useQuery({
     queryKey: ["pickup_point_prices", pickupPointId],
@@ -347,7 +351,7 @@ const PatientRegistration = ({
       const { data } = await supabase.from("pickup_point_prices").select("*").eq("pickup_point_id", pickupPointId);
       return (data || []) as any[];
     },
-    enabled: !!pickupPointId,
+    enabled: tabActive && !!pickupPointId,
   });
   const { data: channelPrices = [] } = useQuery({
     queryKey: ["channel_prices", channelId],
@@ -356,7 +360,7 @@ const PatientRegistration = ({
       const { data } = await supabase.from("channel_prices").select("*").eq("channel_id", channelId);
       return (data || []) as any[];
     },
-    enabled: !!channelId,
+    enabled: tabActive && !!channelId,
   });
 
   const selectedPickup = pickupPoints.find((p: any) => p.id === pickupPointId);

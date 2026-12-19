@@ -15,6 +15,7 @@ import { Plus, Edit, Trash2, DollarSign, ListChecks } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import { getTests } from "@/lib/tests";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 
 type PriceRow = { test_id: string; custom_price: number };
 
@@ -29,6 +30,7 @@ function PriceEditor({
   tests: any[];
 }) {
   const qc = useQueryClient();
+  const screenActive = useLimsScreenActive();
   const [search, setSearch] = useState("");
   const [showConfiguredOnly, setShowConfiguredOnly] = useState(false);
   const [selectedTestIds, setSelectedTestIds] = useState<Set<string>>(new Set());
@@ -44,7 +46,7 @@ function PriceEditor({
       const { data } = await supabase.from(table as any).select("test_id, custom_price").eq(ownerCol, ownerId);
       return ((data || []) as unknown) as PriceRow[];
     },
-    enabled: !!ownerId,
+    enabled: screenActive && !!ownerId,
   });
 
   // Default to "Configured only" when there's at least one configured price
@@ -267,6 +269,7 @@ function PriceEditor({
 
 const PickupPointManager = () => {
   const qc = useQueryClient();
+  const screenActive = useLimsScreenActive();
   const [formOpen, setFormOpen] = useState(false);
   const [pricingOpen, setPricingOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -298,9 +301,10 @@ const PickupPointManager = () => {
       const { data } = await supabase.from("pickup_points").select("*").order("name");
       return (data || []) as any[];
     },
+    enabled: screenActive,
   });
 
-  const { data: tests = [] } = useQuery({ queryKey: ["tests"], queryFn: getTests });
+  const { data: tests = [] } = useQuery({ queryKey: ["tests"], queryFn: getTests, enabled: screenActive });
 
   const { data: standardLists = [] } = useQuery({
     queryKey: ["standard_price_lists"],
@@ -308,6 +312,7 @@ const PickupPointManager = () => {
       const { data } = await supabase.from("standard_price_lists" as any).select("*").order("name");
       return (data || []) as any[];
     },
+    enabled: screenActive,
   });
 
   const { data: stdListCounts = {} } = useQuery({
@@ -318,6 +323,7 @@ const PickupPointManager = () => {
       (data || []).forEach((r: any) => { counts[r.price_list_id] = (counts[r.price_list_id] || 0) + 1; });
       return counts;
     },
+    enabled: screenActive,
   });
 
   const resetForm = () => {

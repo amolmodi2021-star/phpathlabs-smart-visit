@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -11,13 +11,18 @@ import {
   formatPendingTestList,
   buildPendingSampleReminderMessage,
 } from "@/lib/pendingSampleReminder";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 
 const SampleCollectionReminderSettings = () => {
+  const screenActive = useLimsScreenActive();
   const [value, setValue] = useState(DEFAULT_PENDING_SAMPLE_REMINDER_TEMPLATE);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
+    if (!screenActive || loadedRef.current) return;
+    loadedRef.current = true;
     (async () => {
       const { data, error } = await supabase
         .from("message_templates")
@@ -31,7 +36,7 @@ const SampleCollectionReminderSettings = () => {
       }
       setLoading(false);
     })();
-  }, []);
+  }, [screenActive]);
 
   const save = async () => {
     setSaving(true);

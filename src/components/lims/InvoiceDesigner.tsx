@@ -10,6 +10,7 @@ import { Separator } from "@/components/ui/separator";
 import { Upload, Save, Trash2, AlignLeft, AlignCenter, AlignRight, Bold, Minus, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { invalidateInvoiceBrandCache } from "@/lib/invoiceBrandCache";
+import { useLimsScreenActive } from "@/lib/limsTabActive";
 
 const SETTING_KEYS = [
   "invoice_lab_name",
@@ -142,13 +143,17 @@ const FontStyleControls = ({
 };
 
 const InvoiceDesigner = () => {
+  const screenActive = useLimsScreenActive();
   const [settings, setSettings] = useState<Record<string, string>>({ ...DEFAULTS });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
+    if (!screenActive || loadedRef.current) return;
+    loadedRef.current = true;
     (async () => {
       const { data } = await supabase
         .from("app_settings")
@@ -161,7 +166,7 @@ const InvoiceDesigner = () => {
       }
       setLoading(false);
     })();
-  }, []);
+  }, [screenActive]);
 
   const set = (key: string, val: string) => setSettings((s) => ({ ...s, [key]: val }));
 

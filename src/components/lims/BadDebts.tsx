@@ -11,11 +11,13 @@ import { Search, Loader2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { patientDisplayName } from "@/lib/patientDisplayName";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 const PAGE_SIZE = 50;
 
 const BadDebts = () => {
   const queryClient = useQueryClient();
+  const tabActive = useLimsTabActive();
   useLimsPipelineRealtime("bad_debt");
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -40,6 +42,7 @@ const BadDebts = () => {
       if (error) throw error;
       return count || 0;
     },
+    enabled: tabActive,
   });
 
   const { data: patients = [], isLoading } = useQuery({
@@ -60,6 +63,7 @@ const BadDebts = () => {
       if (error) throw error;
       return data || [];
     },
+    enabled: tabActive,
   });
 
   const totalPages = Math.max(1, Math.ceil(count / PAGE_SIZE));

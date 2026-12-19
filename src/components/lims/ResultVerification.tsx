@@ -154,7 +154,7 @@ const ResultVerification = () => {
   const tabActive = useLimsTabActive();
   const restoredUiRef = useRef<VerificationUiRestore | null>(readVerificationUiRestore());
   const restoredScrollAppliedRef = useRef(false);
-  const { data: masterMachines = [] } = useMasterLookup("machine_name");
+  const { data: masterMachines = [] } = useMasterLookup("machine_name", tabActive);
   const [mode, setMode] = useState<"patient" | "machine">(() => restoredUiRef.current?.mode ?? "patient");
   const [search, setSearch] = useState(() => restoredUiRef.current?.search ?? "");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -483,7 +483,7 @@ const ResultVerification = () => {
 
   const { data: historicalResults = [] } = useQuery({
     queryKey: ["historical_results_verif", expandedUmr, expandedPatient],
-    enabled: !!expandedUmr && !!expandedPatient,
+    enabled: tabActive && !!expandedUmr && !!expandedPatient,
     queryFn: async () => {
       const { data: sameUmrRegs } = await supabase
         .from("patient_registrations")

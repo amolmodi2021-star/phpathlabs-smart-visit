@@ -27,9 +27,11 @@ import { shareOnWhatsApp } from "@/lib/whatsapp";
 import PickupPaymentDialog from "./PickupPaymentDialog";
 import PickupLedgerDialog from "./PickupLedgerDialog";
 import PickupInvoicePDF from "./PickupInvoicePDF";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 const BillingDashboard = () => {
   const qc = useQueryClient();
+  const tabActive = useLimsTabActive();
   useLimsPipelineRealtime("billing");
   const [statusFilter, setStatusFilter] = useState("all");
   const [pickupFilter, setPickupFilter] = useState("all");
@@ -48,14 +50,16 @@ const BillingDashboard = () => {
       from: from || undefined,
       to: to || undefined,
     }),
+    enabled: tabActive,
   });
-  const { data: pickups = [] } = useQuery({ queryKey: ["credit_pickup_points"], queryFn: getCreditPickupPoints });
+  const { data: pickups = [] } = useQuery({ queryKey: ["credit_pickup_points"], queryFn: getCreditPickupPoints, enabled: tabActive });
   const { data: globalReminderDays = 15 } = useQuery({
     queryKey: ["pickup_default_reminder_days"],
     queryFn: async () => {
       const { data } = await supabase.from("app_settings").select("setting_value").eq("setting_key", "pickup_invoice_default_reminder_days").maybeSingle();
       return parseInt(data?.setting_value || "15") || 15;
     },
+    enabled: tabActive,
   });
 
   const pickupMap = useMemo(() => {

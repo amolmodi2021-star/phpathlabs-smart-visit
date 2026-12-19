@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 const KEYS = [
   "bank_account_name",
@@ -32,11 +33,15 @@ const LABELS: Record<string, string> = {
 };
 
 const BillingSettings = () => {
+  const tabActive = useLimsTabActive();
   const [vals, setVals] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const loadedRef = useRef(false);
 
   useEffect(() => {
+    if (!tabActive || loadedRef.current) return;
+    loadedRef.current = true;
     (async () => {
       const { data } = await supabase.from("app_settings").select("setting_key, setting_value").in("setting_key", KEYS);
       const m: Record<string, string> = {};
@@ -45,7 +50,7 @@ const BillingSettings = () => {
       setVals(m);
       setLoading(false);
     })();
-  }, []);
+  }, [tabActive]);
 
   const set = (k: string, v: string) => setVals((p) => ({ ...p, [k]: v }));
 

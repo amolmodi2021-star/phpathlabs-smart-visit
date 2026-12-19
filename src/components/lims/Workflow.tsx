@@ -48,8 +48,10 @@ import {
   type WorkflowMachineSection,
   type WorkflowWorksheet,
 } from "@/lib/workflowWorksheet";
+import { useLimsTabActive } from "@/lib/limsTabActive";
 
 const Workflow = () => {
+  const tabActive = useLimsTabActive();
   const [, setSearchParams] = useSearchParams();
   const today = localDayString();
   const [fromDay, setFromDay] = useState(() => addDaysToDayString(today, -1));
@@ -74,6 +76,7 @@ const Workflow = () => {
       const candidates = await fetchResultsEntryCandidateIds();
       return fetchFilteredSortedIds(candidates, debouncedSearch);
     },
+    enabled: tabActive,
     staleTime: 60_000,
   });
 
@@ -90,7 +93,7 @@ const Workflow = () => {
       toDay,
       includeRepeat,
     ],
-    enabled: true,
+    enabled: tabActive,
     queryFn: () =>
       fetchWorkflowWorksheetForIds(candidateIds, {
         acceptedFromDay: fromDay || null,
