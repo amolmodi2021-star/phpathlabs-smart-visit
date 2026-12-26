@@ -29,7 +29,7 @@ enabled = true
 port = 54423
 api_url = "http://127.0.0.1"
 
-[inbucket]
+[local_smtp]
 enabled = true
 port = 54424
 
