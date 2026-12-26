@@ -95,6 +95,113 @@ async function fetchAbnormalResults(opts: {
   };
 }
 
+function normalizeMobile10(raw: unknown): string {
+  return String(raw || "").replace(/\D/g, "").slice(-10);
+}
+
+const REGISTRATION_SELECT =
+  "id, invoice_number, patient_name, title, mobile_number, umr_number, created_at, remarks, doctor_name, visit_type, payments, paid_amount, due_amount, gross_amount, global_discount_type, global_discount_value, discount_amount, bill_cancelled, channel_id, channels:channel_id(billing_type)";
+
+function mapRegistrationRow(r: any) {
+  const channel = Array.isArray(r.channels) ? r.channels[0] : r.channels;
+  const billingMode: "credit" | "debit" =
+    r.channel_id && channel?.billing_type === "credit" ? "credit" : "debit";
+  return {
+    source: "registration",
+    id: r.id,
+    invoice_number: r.invoice_number,
+    patient_name: r.patient_name,
+    title: r.title,
+    mobile_number: r.mobile_number,
+    umr_number: r.umr_number,
+    created_at: r.created_at,
+    remarks: r.remarks,
+    doctor_name: r.doctor_name,
+    visit_type: r.visit_type,
+    payments: r.payments,
+    paid_amount: r.paid_amount,
+    due_amount: r.due_amount,
+    gross_amount: r.gross_amount,
+    global_discount_type: r.global_discount_type,
+    global_discount_value: r.global_discount_value,
+    discount_amount: r.discount_amount,
+    channel_billing_type: channel?.billing_type || null,
+    billing_mode: billingMode,
+  };
+}
+
+/** Latest registration(s) for a CRM mobile (Auto ABC / Sender CRM LIMS fallback). */
+async function fetchRegistrationsByMobile(
+  mobile10: string,
+  opts?: { afterInvoice?: string; limit?: number },
+) {
+  const phone = normalizeMobile10(mobile10);
+  if (phone.length !== 10) return [];
+
+  const supabase = sb();
+  const lim = Math.min(Math.max(Number(opts?.limit) || 20, 1), 50);
+  let q = supabase
+    .from("patient_registrations")
+    .select(REGISTRATION_SELECT)
+    .eq("bill_cancelled", false)
+    .neq("visit_type", "pickup_point")
+    .ilike("mobile_number", `%${phone}`)
+    .order("invoice_number", { ascending: false })
+    .limit(lim);
+
+  const afterInvoice = (opts?.afterInvoice || "").trim();
+  if (afterInvoice) q = q.gt("invoice_number", afterInvoice);
+
+  const { data, error } = await q;
+  if (error) throw error;
+  const rows = (data || []).filter((r: any) => normalizeMobile10(r.mobile_number) === phone);
+  return rows.map(mapRegistrationRow);
+}
+
+async function fetchHba1cResults(opts: {
+  fromDate: string;
+  toDate: string;
+  afterInvoice: string;
+}) {
+  const supabase = sb();
+  const afterInvoice = opts.afterInvoice || "2608100018";
+  const fromDate = opts.fromDate || null;
+  const toDate = opts.toDate || null;
+
+  const rows = await fetchAll((f, t) =>
+    supabase
+      .rpc("desktop_hba1c_results", {
+        p_from: fromDate,
+        p_to: toDate,
+        p_after_invoice: afterInvoice,
+      })
+      .range(f, t),
+  );
+
+  const data = (rows as any[])
+    .map((row) => ({
+      umr_number: String(row.umr_number || "").trim(),
+      mobile_number: String(row.mobile_number || "").trim(),
+      patient_name: String(row.patient_name || "").trim(),
+      patient_title: String(row.patient_title || "").trim(),
+      parameter_name: String(row.parameter_name || "").trim(),
+      result_value: String(row.result_value || "").trim(),
+      reference_range: String(row.reference_range || "").trim(),
+      result_date: String(row.result_date || ""),
+      result_flag: String(row.result_flag || "").trim(),
+      invoice_number: String(row.invoice_number || "").trim(),
+    }))
+    .filter((r) => r.umr_number && r.parameter_name);
+
+  return {
+    after_invoice: afterInvoice,
+    from_date: fromDate,
+    to_date: toDate,
+    count: { results: data.length },
+    data,
+  };
+}
+
 function requireApiKey(req: Request): Response | null {
   // Local demo fallback when edge container wasn't recreated with secrets.
   const expected =
@@ -932,6 +1039,33 @@ Deno.serve(async (req) => {
         return json({ ok: true, ...result });
       }
 
+      if (action === "hba1c_results" || action === "hba1c" || action === "sync_hba1c") {
+        const fromDate = String(body?.from_date || "").trim();
+        const toDate = String(body?.to_date || "").trim();
+        const afterInvoice = String(body?.after_invoice || "2608100018").trim() || "2608100018";
+        const result = await fetchHba1cResults({ fromDate, toDate, afterInvoice });
+        return json({ ok: true, ...result });
+      }
+
+      if (action === "registration_by_mobile" || action === "registrations_by_mobile") {
+        const mobile = normalizeMobile10(body?.mobile_number ?? body?.mobile ?? body?.phone);
+        if (mobile.length !== 10) {
+          return json({ error: "mobile_number must be a 10-digit Indian mobile" }, 400);
+        }
+        const afterInvoice = String(body?.after_invoice || "").trim();
+        const data = await fetchRegistrationsByMobile(mobile, {
+          afterInvoice: afterInvoice || undefined,
+          limit: Number(body?.limit) || 20,
+        });
+        return json({
+          ok: true,
+          mobile_number: mobile,
+          after_invoice: afterInvoice || null,
+          count: { registrations: data.length },
+          data,
+        });
+      }
+
       return json({ error: `Unknown action: ${action}` }, 400);
     }
 
@@ -1035,13 +1169,27 @@ Deno.serve(async (req) => {
 
     // Sender CRM: Registered Patients after old-software cutoff (invoice_number is YYMMDD+seq text).
     if (type === "registrations" || type === "registered_patients" || type === "sender_crm") {
+      const mobileFilter = normalizeMobile10(url.searchParams.get("mobile_number"));
+      if (mobileFilter.length === 10) {
+        const afterInvoiceOpt = (url.searchParams.get("after_invoice") || "").trim();
+        const data = await fetchRegistrationsByMobile(mobileFilter, {
+          afterInvoice: afterInvoiceOpt || undefined,
+          limit: Number(url.searchParams.get("limit") || "20") || 20,
+        });
+        return json({
+          ok: true,
+          mobile_number: mobileFilter,
+          after_invoice: afterInvoiceOpt || null,
+          count: { registrations: data.length },
+          data,
+        });
+      }
+
       const afterInvoice = (url.searchParams.get("after_invoice") || "2608100018").trim() || "2608100018";
       const rows = await fetchAll((f, t) =>
         supabase
           .from("patient_registrations")
-          .select(
-            "id, invoice_number, patient_name, title, mobile_number, umr_number, created_at, remarks, doctor_name, visit_type, payments, paid_amount, due_amount, gross_amount, global_discount_type, global_discount_value, discount_amount, bill_cancelled, channel_id, channels:channel_id(billing_type)",
-          )
+          .select(REGISTRATION_SELECT)
           .gt("invoice_number", afterInvoice)
           .eq("bill_cancelled", false)
           .neq("visit_type", "pickup_point")
@@ -1052,35 +1200,7 @@ Deno.serve(async (req) => {
         ok: true,
         after_invoice: afterInvoice,
         count: { registrations: rows.length },
-        data: rows.map((r: any) => {
-          const channel = Array.isArray(r.channels) ? r.channels[0] : r.channels;
-          // Lab / home visit = debit. Channel credit/debit follows channel billing_type.
-          // Pickup-point registrations are excluded above.
-          const billingMode: "credit" | "debit" =
-            r.channel_id && channel?.billing_type === "credit" ? "credit" : "debit";
-          return {
-            source: "registration",
-            id: r.id,
-            invoice_number: r.invoice_number,
-            patient_name: r.patient_name,
-            title: r.title,
-            mobile_number: r.mobile_number,
-            umr_number: r.umr_number,
-            created_at: r.created_at,
-            remarks: r.remarks,
-            doctor_name: r.doctor_name,
-            visit_type: r.visit_type,
-            payments: r.payments,
-            paid_amount: r.paid_amount,
-            due_amount: r.due_amount,
-            gross_amount: r.gross_amount,
-            global_discount_type: r.global_discount_type,
-            global_discount_value: r.global_discount_value,
-            discount_amount: r.discount_amount,
-            channel_billing_type: channel?.billing_type || null,
-            billing_mode: billingMode,
-          };
-        }),
+        data: rows.map(mapRegistrationRow),
       });
     }
 
